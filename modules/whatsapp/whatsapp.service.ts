@@ -1059,12 +1059,18 @@ export async function processWhatsAppTextMessage(
       });
   }, 30_000);
   heartbeat.unref?.();
+  let eventPaused = false;
   let processingError: unknown;
   try {
     const begun = await whatsappEventRpc(
       "fn_begin_whatsapp_event",
       eventArguments(event),
     );
+    if (begun.status === "PAUSED") {
+      // The drain already invalidated the reservation.
+      eventPaused = true;
+      return { status: "DUPLICATE" };
+    }
     // A lost SQL response never grants another STARTED on retry.
     if (begun.status !== "STARTED") return { status: "DUPLICATE" };
     const [households, state] = await Promise.all([
@@ -1107,10 +1113,12 @@ export async function processWhatsAppTextMessage(
     }
   } finally {
     clearInterval(heartbeat);
-    try {
-      await releaseWhatsAppLease(lease);
-    } catch {
-      /* The lease expires; no forced unlock. */
+    if (!eventPaused) {
+      try {
+        await releaseWhatsAppLease(lease);
+      } catch {
+        /* The lease expires; no forced unlock. */
+      }
     }
   }
   if (processingError) throw processingError;

@@ -43,7 +43,7 @@ const eventStatuses = {
     "UNAVAILABLE",
     "CONFLICT",
   ],
-  fn_begin_whatsapp_event: ["STARTED", "ALREADY_STARTED"],
+  fn_begin_whatsapp_event: ["STARTED", "ALREADY_STARTED", "PAUSED"],
   fn_bind_whatsapp_event_context: ["BOUND"],
   fn_finish_whatsapp_event: ["COMPLETED"],
   fn_fail_whatsapp_event: ["COMPLETED", "UNCERTAIN"],

@@ -39,6 +39,7 @@ const appSecret = "whatsapp-app-secret";
 
 const processedEvents = new Set();
 const receipts = new Map();
+const beginOutcomes = new Map();
 const whatsappUserContext = {
   selected_household_id: null,
   selected_member_id: null,
@@ -269,6 +270,7 @@ const fakeClient = {
       if (event) {
         if (event.fingerprint !== fingerprint)
           return reply({ status: "CONFLICT" });
+        if (event.state === "PAUSED") return reply({ status: "PAUSED" });
         return reply({
           status:
             event.state === "COMPLETED" &&
@@ -372,6 +374,20 @@ const fakeClient = {
       )
         return { data: null, error: { code: "40001" } };
       if (name === "fn_begin_whatsapp_event") {
+        const outcome = beginOutcomes.get(args.p_event_id);
+        if (outcome === "PAUSED") {
+          // Simulate a drain that committed after the claim.
+          event.state = "PAUSED";
+          event.token = null;
+          whatsappUserContext.processing_lease_id = null;
+          whatsappUserContext.processing_expires_at = null;
+          whatsappUserContext.processing_epoch++;
+          return reply({ status: "PAUSED" });
+        }
+        if (outcome === "RPC_ERROR")
+          return { data: null, error: { code: "08006" } };
+        if (outcome === "DUPLICATE") return reply({ status: "DUPLICATE" });
+        if (outcome === "ALREADY_STARTED") event.state = "RUNNING";
         if (event.state === "RUNNING")
           return reply({ status: "ALREADY_STARTED" });
         event.state = "RUNNING";
@@ -1305,6 +1321,7 @@ async function runHarness() {
   assert.equal(sentMessages.length, 0);
   console.log("PASS modified webhook body is rejected");
 
+  const claimAndBegin = ["fn_claim_whatsapp_event", "fn_begin_whatsapp_event"];
   const firstBody = rawBody(incomingPayload("event-1", "Pagué 100"));
   const first = await route.POST(signedRequest(firstBody));
   assert.equal(first.status, 200);
@@ -1334,10 +1351,14 @@ async function runHarness() {
   assert.doesNotMatch(firstProposalText, /Descripción:/);
   assert.doesNotMatch(firstProposalText, /42000000-/);
   assert.equal(operations.filter(({ type }) => type === "insert").length, 0);
-  assert.ok(
-    operations.some(
-      ({ type, name }) => type === "rpc" && name === "fn_claim_whatsapp_event",
-    ),
+  assert.deepEqual(
+    operations
+      .filter(
+        ({ type, args }) => type === "rpc" && args.p_event_id === "event-1",
+      )
+      .slice(0, 2)
+      .map(({ name }) => name),
+    claimAndBegin,
   );
   console.log(
     "PASS text message resolves controlled context and delegates to Agent",
@@ -1349,6 +1370,80 @@ async function runHarness() {
   assert.equal(agentCalls.length, 1);
   assert.equal(sentMessages.length, 1);
   console.log("PASS duplicate event does not invoke Agent or send again");
+
+  const databaseCallsSince = (start) =>
+    operations
+      .slice(start)
+      .map(({ type, name }) => (type === "rpc" ? name : type));
+  const agentCallsBeforeBeginChecks = agentCalls.length;
+  const sentMessagesBeforeBeginChecks = sentMessages.length;
+
+  const pausedEventId = "event-paused-at-begin";
+  beginOutcomes.set(pausedEventId, "PAUSED");
+  const pausedBody = rawBody(incomingPayload(pausedEventId, "Pagué 100"));
+  const beforePausedBegin = operations.length;
+  const pausedAtBegin = await route.POST(signedRequest(pausedBody));
+  assert.equal(pausedAtBegin.status, 200);
+  const pausedAcknowledgement = await pausedAtBegin.text();
+  assert.deepEqual(JSON.parse(pausedAcknowledgement), {
+    ok: true,
+    status: "DUPLICATE",
+  });
+  assert.deepEqual(databaseCallsSince(beforePausedBegin), claimAndBegin);
+  assert.equal(receipts.get(pausedEventId).state, "PAUSED");
+  assert.equal(receipts.get(pausedEventId).token, null);
+  assert.ok(processedEvents.has(pausedEventId));
+
+  const beforePausedClaim = operations.length;
+  const pausedAtClaim = await route.POST(signedRequest(pausedBody));
+  assert.equal(pausedAtClaim.status, 200);
+  assert.equal(await pausedAtClaim.text(), pausedAcknowledgement);
+  assert.deepEqual(databaseCallsSince(beforePausedClaim), [
+    "fn_claim_whatsapp_event",
+  ]);
+  console.log(
+    "PASS claim and begin PAUSED acknowledge identically without follow-up RPCs",
+  );
+
+  beginOutcomes.set("event-already-started", "ALREADY_STARTED");
+  const beforeAlreadyStarted = operations.length;
+  const alreadyStarted = await route.POST(
+    signedRequest(
+      rawBody(incomingPayload("event-already-started", "Pagué 100")),
+    ),
+  );
+  assert.equal(alreadyStarted.status, 200);
+  assert.equal(await alreadyStarted.text(), pausedAcknowledgement);
+  assert.deepEqual(databaseCallsSince(beforeAlreadyStarted), [
+    ...claimAndBegin,
+    "fn_release_whatsapp_context_lease",
+  ]);
+
+  for (const outcome of ["RPC_ERROR", "DUPLICATE"]) {
+    const eventId = `event-invalid-begin-${outcome}`;
+    beginOutcomes.set(eventId, outcome);
+    const beforeError = operations.length;
+    const response = await route.POST(
+      signedRequest(rawBody(incomingPayload(eventId, "Pagué 100"))),
+    );
+    assert.equal(response.status, 500, outcome);
+    assert.deepEqual(await response.json(), {
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "No fue posible procesar el mensaje.",
+      },
+    });
+    assert.deepEqual(databaseCallsSince(beforeError), [
+      ...claimAndBegin,
+      "fn_fail_whatsapp_event",
+      "fn_release_whatsapp_context_lease",
+    ]);
+  }
+  assert.equal(agentCalls.length, agentCallsBeforeBeginChecks);
+  assert.equal(sentMessages.length, sentMessagesBeforeBeginChecks);
+  console.log(
+    "PASS already-started, invalid begin status and begin error preserve their handling",
+  );
 
   agentMode = "category-candidate-clarification";
   const candidateResponse = await route.POST(
