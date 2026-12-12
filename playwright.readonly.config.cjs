@@ -10,6 +10,7 @@ const safeEnvironment = {
   SUPABASE_SERVICE_ROLE_KEY: "playwright-readonly",
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:9",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "playwright-readonly",
+  NEXT_PUBLIC_WHATSAPP_BUSINESS_NUMBER: "+12025550100",
   E2E_SUPABASE_URL: "http://127.0.0.1:9",
   E2E_SUPABASE_ANON_KEY: "playwright-readonly",
   E2E_SUPABASE_SERVICE_ROLE_KEY: "playwright-readonly",
@@ -44,7 +45,7 @@ safeEnvironment.E2E_ALLOW_AUTH_USER_CREATE = "0";
 
 module.exports = defineConfig({
   testDir: "./tests/e2e",
-  testMatch: ["**/expenses.editor.spec.cjs", "**/notifications.mocked.spec.cjs"],
+  testMatch: ["**/expenses.editor.spec.cjs", "**/notifications.mocked.spec.cjs", "**/whatsapp-link.mocked.spec.cjs"],
   fullyParallel: false,
   workers: 1,
   retries: 0,

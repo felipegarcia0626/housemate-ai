@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/infrastructure/auth/supabase-browser.client";
+import { WhatsAppLinkSettings } from "@/components/account/whatsapp-link-settings";
 import { LoginForm } from "@/components/auth/login-form";
 import { createHouseholdRequest, type CreatedHousehold } from "@/components/household/household-client";
 
@@ -20,7 +21,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export function HouseholdPage() {
   const router = useRouter();
   const [sessionReady, setSessionReady] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,13 +56,12 @@ export function HouseholdPage() {
     const applySession = (session: { user?: { id?: string } } | null) => {
       const authUserId = session?.user?.id ?? null;
       setSessionReady(true);
+      setAccountId(authUserId);
       if (!authUserId) {
         preparedAuthUserId.current = null;
-        setAuthenticated(false);
         setLoading(false);
         return;
       }
-      setAuthenticated(true);
       if (preparedAuthUserId.current === authUserId) return;
       preparedAuthUserId.current = authUserId;
       void load();
@@ -139,7 +139,7 @@ export function HouseholdPage() {
   }
 
   if (!sessionReady) return <main className="shell"><p className="loading" role="status">Cargando…</p></main>;
-  if (!authenticated) return <LoginForm onError={setError} />;
+  if (!accountId) return <LoginForm onError={setError} />;
   const current = households.find((item) => item.selected) ?? (households.length === 1 ? households[0] : undefined);
   const currentHouseholdId = current?.householdId;
   const currentMember = members.find((member) => member.isCurrentUser);
@@ -158,6 +158,7 @@ export function HouseholdPage() {
         <button className="primary" type="button" onClick={() => { setError(""); setModalOpen(true); }} disabled={busy}>+ Crear household</button>
       </header>
       {error && <p className="alert" role="alert">{error}</p>}
+      <WhatsAppLinkSettings key={accountId} />
       {loading ? <p className="loading" role="status">Cargando tus hogares…</p> : <>
         <section className="household-current-card" aria-labelledby="current-household-title">
           <div><p className="eyebrow">HOUSEHOLD ACTUAL</p><h2 id="current-household-title">{current?.householdName ?? "Sin household seleccionado"}</h2><p className="muted">{currentMember ? `${currentMember.role === "OWNER" ? "Owner" : "Member"}${currentMember.isCurrentUser ? " · You" : ""}` : "Selecciona un household para continuar"}</p></div>
