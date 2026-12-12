@@ -1275,7 +1275,7 @@ namespace HouseMateAi.SqlTest
                     int signalsAtTermination;
                     lock (SignalLock) signalsAtTermination = ControlSignalCount;
                     if (signalExitCode != 0) result.ExitCode = signalExitCode;
-                    else result.ExitCode = 1;
+                    else if (!rootExited || result.ExitCode == 0) result.ExitCode = 1;
                     int error;
                     bool terminated = TerminateJob(job, unchecked((uint)result.ExitCode), out error);
                     if (!terminated)

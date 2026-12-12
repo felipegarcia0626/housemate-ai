@@ -6,6 +6,13 @@ const { createRequire } = require("node:module");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
+const {
+  referenceFlag,
+  selectReferenceMigrations,
+  readReferenceMigration,
+  captureReferenceCatalog,
+  emitReferenceCatalog,
+} = require("./sql-reference-catalog.cjs");
 
 const repositoryRoot = path.resolve(__dirname, "..");
 const databaseDirectoryPrefix = "housemate-ai-sql-";
@@ -116,9 +123,9 @@ async function expandPsqlIncludes(filePath, stack = []) {
   return expanded.join("\n");
 }
 
-async function runSqlFile(client, filePath, label, lifecycle = null) {
+async function runSqlFile(client, filePath, label, lifecycle = null, preparedSql) {
   if (lifecycle) throwIfSignalRequested(lifecycle);
-  const sql = await expandPsqlIncludes(filePath);
+  const sql = preparedSql ?? (await expandPsqlIncludes(filePath));
   if (lifecycle) throwIfSignalRequested(lifecycle);
 
   try {
@@ -281,10 +288,11 @@ function throwIfSignalRequested(state) {
 }
 
 function exitCodeForFailure(error) {
-  return error?.signalExitCode ?? error?.exitCode ?? 1;
+  const code = error?.signalExitCode ?? error?.exitCode;
+  return Number.isInteger(code) && code > 0 && code <= 255 ? code : 1;
 }
 
-function unhookEmbeddedPostgresSignalHandlers() {
+function unhookEmbeddedPostgresExitHandlers() {
   const embeddedPostgresEntry = require.resolve("embedded-postgres");
   const embeddedRequire = createRequire(embeddedPostgresEntry);
   const asyncExitHook = embeddedRequire("async-exit-hook");
@@ -292,18 +300,18 @@ function unhookEmbeddedPostgresSignalHandlers() {
   const removedSignals = [];
 
   for (const signal of ["SIGHUP", "SIGINT", "SIGTERM", "SIGBREAK"]) {
-    if (hookEvents.includes(signal)) {
-      asyncExitHook.unhookEvent(signal);
-      removedSignals.push(signal);
-    }
+    if (hookEvents.includes(signal)) removedSignals.push(signal);
   }
-
   if (removedSignals.length === 0) {
     throw new Error(
       "Could not transfer embedded-postgres signal handling to the SQL runner.",
     );
   }
-
+  // async-exit-hook subscribes to beforeExit with a hard-coded exit code of 0.
+  // This runner owns the entire lifetime, including normal and failed exits.
+  for (const event of [...removedSignals, "beforeExit", "exit", "message"]) {
+    if (hookEvents.includes(event)) asyncExitHook.unhookEvent(event);
+  }
   return removedSignals;
 }
 
@@ -460,7 +468,7 @@ function createVerifiedPostgresClientFactory(state, createClient) {
 async function preparePostgresLifecycle(state) {
   state.stage = "load-embedded-postgres";
   const EmbeddedPostgres = (await import("embedded-postgres")).default;
-  const removedSignalHooks = unhookEmbeddedPostgresSignalHandlers();
+  const removedSignalHooks = unhookEmbeddedPostgresExitHandlers();
   console.log(
     "[sql-runner] embedded-postgres signal hooks transferred to runner " +
       "cleanup: " +
@@ -611,6 +619,7 @@ function createLifecycleFailure(primaryError, cleanupErrors, state) {
   );
   failure.primaryError = primaryError;
   failure.cleanupErrors = cleanupErrors;
+  failure.exitCode = exitCodeForFailure(primaryError ?? cleanupErrors[0]);
   failure.signalExitCode = state.signalError?.exitCode;
   return failure;
 }
@@ -747,7 +756,12 @@ async function runWithPostgresLifecycle(
   }
   return state;
 }
-async function runSqlSuite(postgres, lifecycle) {
+async function runSqlSuite(
+  postgres,
+  lifecycle,
+  referenceMigrations = null,
+  referenceOutput = process.stdout,
+) {
   throwIfSignalRequested(lifecycle);
   const migrationDirectory = path.join(
     repositoryRoot,
@@ -758,15 +772,23 @@ async function runSqlSuite(postgres, lifecycle) {
   const testDirectory = path.join(repositoryRoot, "tests");
   const fixtureDirectory = path.join(repositoryRoot, "tests", "fixtures");
 
+    const appliedMigrations = [];
+    let authUsersBefore0026 = null;
     const bootstrapClient = postgres.getPgClient("housemate_test");
     await bootstrapClient.connect();
-    await bootstrapClient.query("CREATE ROLE service_role NOLOGIN BYPASSRLS");
-    // Supabase supplies this publication before migration 0037 in production.
-    await bootstrapClient.query("CREATE PUBLICATION supabase_realtime");
-    await bootstrapClient.end();
+    try {
+      await bootstrapClient.query("CREATE ROLE service_role NOLOGIN BYPASSRLS");
+      // Supabase supplies this publication before migration 0037 in production.
+      await bootstrapClient.query("CREATE PUBLICATION supabase_realtime");
+    } finally {
+      await bootstrapClient.end();
+    }
     throwIfSignalRequested(lifecycle);
 
-    for (const migrationPath of await sqlFiles(migrationDirectory)) {
+    const migrationPaths = referenceMigrations
+      ? referenceMigrations.map(({ filePath }) => filePath)
+      : await sqlFiles(migrationDirectory);
+    for (const migrationPath of migrationPaths) {
       throwIfSignalRequested(lifecycle);
       lifecycle.stage = `migration ${path.basename(migrationPath)}`;
       const isForensicEvidenceMigration =
@@ -790,7 +812,7 @@ async function runSqlSuite(postgres, lifecycle) {
           await fixtureClient.end();
         }
       }
-      if (isForensicEvidenceMigration) {
+      if (!referenceMigrations && isForensicEvidenceMigration) {
         // Backfill fixtures must not leave permanent UNKNOWN/UNCERTAIN blockers
         // in the shared suite database. Exercise the pre-migration backfill in
         // a database clone of the 0058 schema, then discard that whole test DB.
@@ -854,7 +876,7 @@ async function runSqlSuite(postgres, lifecycle) {
         }
       }
 
-      if (isLegacyIdentityRetirementMigration) {
+      if (!referenceMigrations && isLegacyIdentityRetirementMigration) {
         // Exercise the migration backfill against a pre-0060 database clone so
         // its historical rows never leak into the shared regression database.
         const legacyDatabase = "housemate_legacy_0060_test";
@@ -937,6 +959,12 @@ async function runSqlSuite(postgres, lifecycle) {
       const client = postgres.getPgClient("housemate_test");
       await client.connect();
       try {
+        if (referenceMigrations && path.basename(migrationPath).startsWith("0026_")) {
+          const { rows } = await client.query(
+            "SELECT pg_catalog.to_regclass('auth.users') IS NOT NULL AS present",
+          );
+          authUsersBefore0026 = rows[0].present;
+        }
         const isLinkingMigration =
           path.basename(migrationPath) ===
           "0043_whatsapp_linking_persistence.sql";
@@ -1064,12 +1092,15 @@ async function runSqlSuite(postgres, lifecycle) {
           return digests;
         };
         const beforeLinking = isLinkingMigration ? await snapshot() : null;
+        const migration = referenceMigrations?.[appliedMigrations.length];
         await runSqlFile(
           client,
           migrationPath,
           `migration ${path.basename(migrationPath)}`,
           lifecycle,
+          migration?.sql,
         );
+        if (migration) appliedMigrations.push(migration);
         if (isLinkingMigration) {
           const accessCheck = await client.query(`
             WITH expected_tables(table_name) AS (
@@ -1164,6 +1195,19 @@ async function runSqlSuite(postgres, lifecycle) {
         await client.end();
       }
       throwIfSignalRequested(lifecycle);
+    }
+
+    if (referenceMigrations) {
+      lifecycle.stage = "capture-reference-catalog";
+      const document = await captureReferenceCatalog(
+        postgres,
+        appliedMigrations,
+        authUsersBefore0026,
+      );
+      throwIfSignalRequested(lifecycle);
+      await emitReferenceCatalog(document, referenceOutput);
+      throwIfSignalRequested(lifecycle);
+      return;
     }
 
     lifecycle.stage = "apply-seeds";
@@ -1286,7 +1330,7 @@ function powershellExecutablePath() {
   return executable;
 }
 
-function runWindowsSupervisor() {
+function runWindowsSupervisor(mode, probe) {
   const powershell = powershellExecutablePath();
   const supervisorScript = path.join(
     repositoryRoot,
@@ -1299,6 +1343,7 @@ function runWindowsSupervisor() {
     const pendingSignals = [];
     let settled = false;
     let supervisor;
+    let signalChannelFailure;
     const sendSignal = (exitCode) => {
       if (!supervisor) {
         pendingSignals.push(exitCode);
@@ -1313,7 +1358,8 @@ function runWindowsSupervisor() {
       }
     };
     const stopOnSignalChannelFailure = (error) => {
-      if (settled) return;
+      if (settled || signalChannelFailure) return;
+      signalChannelFailure = error;
       console.error(
         "[sql-runner] supervisor signal channel failed; terminating only its process handle: " +
           (error?.code ?? error?.message ?? "unknown error"),
@@ -1353,6 +1399,12 @@ function runWindowsSupervisor() {
           "Bypass",
           "-File",
           supervisorScript,
+          "-NodeExecutable",
+          process.execPath,
+          "-WorkerMode",
+          mode,
+          "-WorkerProbe",
+          probe,
         ],
         {
           cwd: repositoryRoot,
@@ -1390,6 +1442,10 @@ function runWindowsSupervisor() {
       settled = true;
       removeListeners();
       if (!supervisor.stdin.destroyed) supervisor.stdin.destroy();
+      if (signalChannelFailure && code === 0) {
+        reject(new Error("The SQL supervisor lost its signal channel.", { cause: signalChannelFailure }));
+        return;
+      }
       if (code !== null) {
         resolve(code);
         return;
@@ -1405,7 +1461,13 @@ function runWindowsSupervisor() {
   });
 }
 
-async function validateSupervisedWorkerContext() {
+function assertWorkerMode(mode, expectedMode, probe, expectedProbe) {
+  if (mode !== expectedMode || probe !== expectedProbe) {
+    throw new Error("SQL worker mode does not match the mode selected by the launcher.");
+  }
+}
+
+async function validateSupervisedWorkerContext(mode, probe) {
   if (process.platform !== "win32") {
     throw new Error("The supervised worker entry point is Windows-only.");
   }
@@ -1414,6 +1476,12 @@ async function validateSupervisedWorkerContext() {
   if (process.env.HOUSEMATE_SQL_TEST_SUPERVISED !== "1") {
     throw new Error("The internal SQL worker requires the Windows supervisor.");
   }
+  assertWorkerMode(
+    mode,
+    process.env.HOUSEMATE_SQL_TEST_MODE,
+    probe,
+    process.env.HOUSEMATE_SQL_TEST_PROBE,
+  );
 
   const rootValue = process.env.HOUSEMATE_SQL_TEST_TMP_ROOT;
   const parentValue = process.env.HOUSEMATE_SQL_TEST_TMP_PARENT;
@@ -1458,9 +1526,16 @@ async function validateSupervisedWorkerContext() {
   return { root };
 }
 
-async function runSqlWorker(temporaryDirectory, supervised) {
+async function runSqlWorker(temporaryDirectory, supervised, mode) {
+  const referenceMigrations = mode === "reference"
+    ? await Promise.all(
+        selectReferenceMigrations(
+          await sqlFiles(path.join(repositoryRoot, "database", "migrations")),
+        ).map(readReferenceMigration),
+      )
+    : null;
   await runWithPostgresLifecycle(
-    ({ postgres, lifecycle }) => runSqlSuite(postgres, lifecycle),
+    ({ postgres, lifecycle }) => runSqlSuite(postgres, lifecycle, referenceMigrations),
     { temporaryDirectory, supervised },
   );
 }
@@ -1649,52 +1724,108 @@ async function runPostgresClientIdentitySelfTests() {
   console.log("PASS client identity self-test: failed connection is closed and rejected");
 }
 
+function parseRunnerArguments(args) {
+  const worker = args[0] === "--supervised-worker";
+  const modes = worker ? args.slice(1) : args;
+  if (worker && modes.length === 2 && modes[0] === referenceFlag) {
+    if (modes[1] === "--supervisor-probe-ok") {
+      return { worker, mode: "reference", probe: "success" };
+    }
+    if (modes[1] === "--supervisor-probe-fail") {
+      return { worker, mode: "reference", probe: "capture-failure" };
+    }
+  }
+  if (modes.length > 1) {
+    throw new Error("SQL runner accepts at most one execution mode.");
+  }
+  const flag = modes[0];
+  if (flag === undefined) return { worker, mode: "suite", probe: "none" };
+  if (flag === referenceFlag) return { worker, mode: "reference", probe: "none" };
+  if (!worker && flag === "--client-identity-self-test") {
+    return { worker, mode: "identity-self-test" };
+  }
+  if (!worker && flag === "--lifecycle-self-test") {
+    throw new Error(
+      "The runner lifecycle mocks were replaced by the native supervisor self-test.",
+    );
+  }
+  throw new Error("Unknown or incompatible SQL runner argument: " + JSON.stringify(flag));
+}
+
+async function runWindowsSqlLauncher(mode, probe = "none") {
+  const code = await runWindowsSupervisor(mode, probe);
+  if (code !== 0) {
+    const error = new Error("Windows SQL Job Object supervisor exited with code " + code + ".");
+    error.exitCode = code;
+    throw error;
+  }
+  console.log("PASS npm run test:sql completed under Windows Job Object");
+}
+
+async function runSupervisorProbe(root, mode, probe) {
+  // Load the real dependency hooks but never construct or start a cluster.
+  await import("embedded-postgres");
+  unhookEmbeddedPostgresExitHandlers();
+  const subdirectory = await fs.mkdtemp(path.join(root, "catalog-probe-"));
+  console.log("[sql-runner-probe] mode=" + mode + " probe=" + probe + " path=" + subdirectory);
+  if (probe === "capture-failure") {
+    try {
+      await emitReferenceCatalog({ injectedSerializationFailure: 1n }, process.stdout);
+    } catch (cause) {
+      const error = new Error("Injected reference catalog serialization failure.", { cause });
+      error.exitCode = 37;
+      throw error;
+    }
+    throw new Error("Expected reference catalog serialization to fail.");
+  }
+}
+
 async function main() {
-  const args = process.argv.slice(2);
-  if (args.includes("--client-identity-self-test")) {
+  const { worker, mode, probe } = parseRunnerArguments(process.argv.slice(2));
+  if (mode === "identity-self-test") {
     await runPostgresClientIdentitySelfTests();
     console.log("PASS PostgreSQL client identity self-tests completed without PostgreSQL");
     return;
   }
 
-  if (args.includes("--lifecycle-self-test")) {
-    throw new Error(
-      "The runner lifecycle mocks were replaced by the native supervisor self-test.",
-    );
-  }
-
-  if (args.includes("--supervised-worker")) {
-    const context = await validateSupervisedWorkerContext();
-    await runSqlWorker(context.root, true);
+  if (worker) {
+    const context = await validateSupervisedWorkerContext(mode, probe);
+    if (probe !== "none") {
+      await runSupervisorProbe(context.root, mode, probe);
+      return;
+    }
+    await runSqlWorker(context.root, true, mode);
     console.log("PASS supervised npm run test:sql completed");
     return;
   }
 
   if (process.platform === "win32") {
-    const code = await runWindowsSupervisor();
-    if (code !== 0) {
-      const error = new Error(
-        "Windows SQL supervisor exited with code " + code + ".",
-      );
-      error.exitCode = code;
-      throw error;
-    }
-    console.log("PASS npm run test:sql completed under Windows Job Object");
+    await runWindowsSqlLauncher(mode);
     return;
   }
 
-  await runSqlWorker(os.tmpdir(), false);
+  await runSqlWorker(os.tmpdir(), false, mode);
   console.log("PASS npm run test:sql completed on isolated PostgreSQL");
 }
 
-if (require.main === module) {
-  main().catch((error) => {
-    console.error("FAIL npm run test:sql: " + error.message);
-    if (Array.isArray(error.errors)) {
-      for (const detail of error.errors) {
-        console.error("[sql-runner] failure detail: " + detail.message);
-      }
+function reportFailure(error) {
+  console.error("FAIL npm run test:sql: " + error.message);
+  if (Array.isArray(error.errors)) {
+    for (const detail of error.errors) {
+      console.error("[sql-runner] failure detail: " + detail.message);
     }
-    process.exitCode = exitCodeForFailure(error);
-  });
+  }
+  process.exitCode = exitCodeForFailure(error);
+}
+
+module.exports = {
+  parseRunnerArguments,
+  assertWorkerMode,
+  runSqlSuite,
+  runWindowsSqlLauncher,
+  reportFailure,
+};
+
+if (require.main === module) {
+  main().catch(reportFailure);
 }

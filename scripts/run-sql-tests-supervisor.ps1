@@ -1,5 +1,10 @@
 [CmdletBinding()]
 param(
+  [string]$NodeExecutable,
+  [ValidateSet('suite', 'reference')]
+  [string]$WorkerMode = 'suite',
+  [ValidateSet('none', 'success', 'capture-failure')]
+  [string]$WorkerProbe = 'none',
   [switch]$SelfTest,
   [switch]$CrashProbe,
   [string]$CrashProbeStatus,
@@ -104,27 +109,39 @@ try {
     throw 'Windows PowerShell 5.1 executable was not found.'
   }
 
-  $commandProcessor = [HouseMateAi.SqlTest.Supervisor]::GetSystemCommandProcessor()
-
-  $npmCommand = Get-Command 'npm.cmd' -CommandType Application -ErrorAction Stop |
-    Select-Object -First 1
-  $npmPath = $npmCommand.Source
-  if ([string]::IsNullOrWhiteSpace($npmPath) -or
-      -not [IO.Path]::IsPathRooted($npmPath) -or
-      -not (Test-Path -LiteralPath $npmPath -PathType Leaf)) {
-    throw 'npm.cmd did not resolve to an absolute file path.'
+  if ([string]::IsNullOrWhiteSpace($NodeExecutable) -or
+      -not [IO.Path]::IsPathRooted($NodeExecutable) -or
+      -not [string]::Equals([IO.Path]::GetFileName($NodeExecutable), 'node.exe', [StringComparison]::OrdinalIgnoreCase) -or
+      -not (Test-Path -LiteralPath $NodeExecutable -PathType Leaf)) {
+    throw 'The launcher must provide its absolute node.exe path.'
   }
 
+  if ($WorkerProbe -ne 'none' -and $WorkerMode -ne 'reference') {
+    throw 'Worker probes require reference mode.'
+  }
+  if ($WorkerMode -eq 'reference') {
+    # Keep managed supervisor logs off the worker's JSON stream.
+    # CreateProcessW still inherits duplicates of the original Win32 handles.
+    [Console]::SetOut([Console]::Error)
+  }
   $temporaryRoot = [HouseMateAi.SqlTest.Supervisor]::CreateOwnedTempRoot()
   [Console]::WriteLine('[sql-supervisor] temp-root=' + $temporaryRoot)
   # Worker stdin is NUL. The launcher signal pipe belongs to this supervisor.
-  $commandText = '"' + $npmPath + '" run test:sql:worker'
-  $commandArguments = '/d /s /c "' + $commandText + '"'
+  $workerArguments = 'scripts/run-sql-tests.cjs --supervised-worker'
+  if ($WorkerMode -eq 'reference') {
+    $workerArguments += ' --reference-catalog-through-0062'
+  }
+  switch ($WorkerProbe) {
+    'success' { $workerArguments += ' --supervisor-probe-ok' }
+    'capture-failure' { $workerArguments += ' --supervisor-probe-fail' }
+  }
+  $env:HOUSEMATE_SQL_TEST_MODE = $WorkerMode
+  $env:HOUSEMATE_SQL_TEST_PROBE = $WorkerProbe
   $launchAttempted = $true
 
   $result = [HouseMateAi.SqlTest.Supervisor]::Run(
-    $commandProcessor,
-    $commandArguments,
+    $NodeExecutable,
+    $workerArguments,
     $repositoryRoot,
     $temporaryRoot,
     1800000,
@@ -132,6 +149,7 @@ try {
     15000,
     $true
   )
+  $exitCode = [int]$result.ExitCode
 
   if ($result.CleanupSafe) {
     $removed = [HouseMateAi.SqlTest.Supervisor]::TryDeleteOwnedRoot(
@@ -145,10 +163,8 @@ try {
     [Console]::WriteLine('[sql-supervisor] temp-root-removed')
   } else {
     [Console]::Error.WriteLine('[sql-supervisor] temp-root-retained path=' + $temporaryRoot)
-    if ($result.ExitCode -eq 0) { $result.ExitCode = 1 }
+    if ($exitCode -eq 0) { $exitCode = 1 }
   }
-
-  $exitCode = [int]$result.ExitCode
 } catch {
   [Console]::Error.WriteLine('[sql-supervisor] FAIL: ' + $_.Exception.Message)
   if ($temporaryRoot -and -not $launchAttempted) {
@@ -165,7 +181,7 @@ try {
   } elseif ($temporaryRoot) {
     [Console]::Error.WriteLine('[sql-supervisor] launch outcome uncertain; temp-root-retained path=' + $temporaryRoot)
   }
-  $exitCode = 1
+  if ($exitCode -eq 0) { $exitCode = 1 }
 }
 
 exit $exitCode

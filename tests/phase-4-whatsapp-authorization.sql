@@ -87,7 +87,8 @@ BEGIN
       EXECUTE stmt;
       RAISE EXCEPTION 'Direct service_role proposal delegate execution accepted';
     EXCEPTION WHEN insufficient_privilege THEN
-      IF SQLERRM NOT LIKE 'permission denied for function %' THEN RAISE; END IF;
+      -- The role must receive SQLSTATE 42501 in every server locale.
+      NULL;
     END;
   END LOOP;
 END;
@@ -170,7 +171,7 @@ BEGIN
     PERFORM public.fn_admit_whatsapp_sender('19990000201','44000000-0000-4000-8000-000000000001');
     RAISE EXCEPTION 'Client admission accepted';
   EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM NOT LIKE '%permission denied%' THEN RAISE; END IF;
+    NULL;
   END;
 END;
 $$;

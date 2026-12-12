@@ -1,8 +1,11 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
+const a1Migration0063ContractTests = require("./a1-0063-migration-contract.cjs");
 
 // Uses only the disposable PostgreSQL instance owned by run-sql-tests.cjs.
 module.exports = async function webPendingProposalConcurrency(postgres) {
+  await a1Migration0063ContractTests(postgres);
+
   const clients = [0, 1, 2].map(() => postgres.getPgClient("housemate_test"));
   await Promise.all(clients.map((client) => client.connect()));
   const [first, second, observer] = clients;

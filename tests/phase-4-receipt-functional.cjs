@@ -92,6 +92,8 @@ function createLoader(overrides = new Map()) {
       fileName: resolved,
     }).outputText;
     const localRequire = (specifier) => {
+      // Next resolves this server-boundary marker at build time.
+      if (specifier === "server-only") return {};
       const target = resolve(specifier, resolved);
       return target ? load(target) : require(specifier);
     };

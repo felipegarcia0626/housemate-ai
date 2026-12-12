@@ -314,7 +314,35 @@ BEGIN
   PERFORM set_config('test.web_crud_expense_id',expense_id::text,true);
 END;
 $valid_crud$;
+-- Flush queued checks while the effective role is still authenticated,
+-- as PostgREST does at COMMIT after the SECURITY DEFINER RPC returns.
+SET CONSTRAINTS public.trg_tb_expense_distributions_validate,
+                public.trg_tb_expenses_validate_distributions,
+                public.trg_tb_expense_items_validate_total,
+                public.trg_tb_expenses_validate_item_total IMMEDIATE;
+SET CONSTRAINTS public.trg_tb_expense_distributions_validate,
+                public.trg_tb_expenses_validate_distributions,
+                public.trg_tb_expense_items_validate_total,
+                public.trg_tb_expenses_validate_item_total DEFERRED;
 RESET ROLE;
+
+DO $invalid_deferred_distribution$
+BEGIN
+  BEGIN
+    UPDATE public.tb_expense_distributions SET amount = amount - 0.01
+     WHERE expense_id = current_setting('test.web_crud_expense_id')::uuid
+       AND household_member_id = '00000000-0000-4000-8000-000000000021';
+    IF NOT FOUND THEN RAISE EXCEPTION 'Missing distribution fixture'; END IF;
+    SET LOCAL ROLE authenticated;
+    SET CONSTRAINTS public.trg_tb_expense_distributions_validate IMMEDIATE;
+    RAISE EXCEPTION 'Deferred validator accepted an inconsistent distribution';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM NOT LIKE 'ExpenseDistribution total (%) differs from Expense total (%) for Expense %' THEN
+      RAISE;
+    END IF;
+  END;
+END;
+$invalid_deferred_distribution$;
 
 -- Run invalid input cases by invoking the authenticated SQL entry points
 -- directly. Claims are simulated by this embedded PostgreSQL fixture; this is

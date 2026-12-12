@@ -191,13 +191,14 @@ BEGIN
     PERFORM public.fn_get_whatsapp_link_state('43000000-0000-4000-8000-000000000001');
     RAISE EXCEPTION 'Client RPC access accepted';
   EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM NOT LIKE '%permission denied%' THEN RAISE; END IF;
+    -- The role must receive SQLSTATE 42501 in every server locale.
+    NULL;
   END;
   BEGIN
     INSERT INTO public.tb_whatsapp_link_attempt_buckets VALUES(repeat('0',64),now(),1);
     RAISE EXCEPTION 'Client table write accepted';
   EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM NOT LIKE '%permission denied%' THEN RAISE; END IF;
+    NULL;
   END;
 END;
 $$;
@@ -210,7 +211,7 @@ BEGIN
     PERFORM public.fn_start_whatsapp_link_challenge(NULL,NULL,NULL,NULL,NULL);
     RAISE EXCEPTION 'Anonymous RPC access accepted';
   EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM NOT LIKE '%permission denied%' THEN RAISE; END IF;
+    NULL;
   END;
 END;
 $$;
