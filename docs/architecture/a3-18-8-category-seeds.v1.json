@@ -1,0 +1,1362 @@
+{
+  "formatVersion": 1,
+  "uniqueKeys": {
+    "primary": [
+      "id"
+    ],
+    "legacy": [
+      "name"
+    ],
+    "macro": [
+      "movement_type",
+      "name"
+    ],
+    "micro": [
+      "movement_type",
+      "parent_id",
+      "name"
+    ]
+  },
+  "categories": [
+    {
+      "id": "00000000-0000-4000-8000-000000000031",
+      "name": "Alimentación",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Compras de alimentos",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000032",
+      "name": "Otros",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Registros sin categoría específica",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000033",
+      "name": "Salario",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Ingresos salariales",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000034",
+      "name": "Honorarios",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Ingresos por servicios profesionales",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000035",
+      "name": "Vivienda",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Arriendo, hipoteca, reparaciones y mantenimiento del hogar",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000036",
+      "name": "Transporte",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Gasolina, transporte público, parqueadero y mantenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000037",
+      "name": "Salud",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Consultas, medicamentos y tratamientos",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000038",
+      "name": "Mascotas",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Veterinario, alimento y accesorios",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000039",
+      "name": "Ocio",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Cine, entretenimiento, actividades y salidas",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000040",
+      "name": "Servicios",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Energía, agua, internet, telefonía y suscripciones básicas",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000046",
+      "name": "Compras",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Ropa, artículos personales y compras generales",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000047",
+      "name": "Educación",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Matrículas, cursos, libros y materiales",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000048",
+      "name": "Deudas y obligaciones",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Cuotas, créditos y obligaciones financieras",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000049",
+      "name": "Viajes",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Alojamiento, vuelos y gastos de viaje",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000050",
+      "name": "Impuestos",
+      "movement_type": null,
+      "level": null,
+      "parent_id": null,
+      "description": "Impuestos, tasas y contribuciones",
+      "is_active": true,
+      "origin": "database/seeds/0001_initial_seed.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001001",
+      "name": "Vivienda",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Gastos de vivienda y mantenimiento del hogar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002001",
+      "name": "Arriendo",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Arriendo de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002002",
+      "name": "Administración",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Administración de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002003",
+      "name": "Servicios públicos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Servicios públicos de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002004",
+      "name": "Empleada",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Empleada de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002005",
+      "name": "Mantenimiento y reparaciones",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Mantenimiento y reparaciones de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002006",
+      "name": "Muebles y decoración",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Muebles y decoración de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002007",
+      "name": "Electrodomésticos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001001",
+      "description": "Electrodomésticos de Vivienda",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001002",
+      "name": "Alimentación",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Alimentos y consumo diario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002008",
+      "name": "Supermercado",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Supermercado de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002009",
+      "name": "Comida en calle",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Comida en calle de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002010",
+      "name": "Domicilios",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Domicilios de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002011",
+      "name": "Mecato",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Mecato de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002012",
+      "name": "Restaurantes",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Restaurantes de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002013",
+      "name": "Cafeterías",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001002",
+      "description": "Cafeterías de Alimentación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001003",
+      "name": "Transporte",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Movilidad y vehículo",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002014",
+      "name": "Gasolina",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Gasolina de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002015",
+      "name": "Transporte público",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Transporte público de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002016",
+      "name": "Taxi",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Taxi de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002017",
+      "name": "Transporte por aplicación",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Transporte por aplicación de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002018",
+      "name": "Mantenimiento del vehículo",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Mantenimiento del vehículo de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002019",
+      "name": "Seguro del vehículo",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Seguro del vehículo de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002020",
+      "name": "Parqueadero",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Parqueadero de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002021",
+      "name": "Peajes",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Peajes de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002022",
+      "name": "Transporte intermunicipal",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001003",
+      "description": "Transporte intermunicipal de Transporte",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001004",
+      "name": "Salud",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Atención y servicios de salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002023",
+      "name": "Seguro médico",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001004",
+      "description": "Seguro médico de Salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002024",
+      "name": "Medicamentos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001004",
+      "description": "Medicamentos de Salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002025",
+      "name": "Consultas médicas",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001004",
+      "description": "Consultas médicas de Salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002026",
+      "name": "Exámenes médicos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001004",
+      "description": "Exámenes médicos de Salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002027",
+      "name": "Odontología",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001004",
+      "description": "Odontología de Salud",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001005",
+      "name": "Bienestar",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Actividad física y bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002028",
+      "name": "Gimnasio",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001005",
+      "description": "Gimnasio de Bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002029",
+      "name": "Suplementos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001005",
+      "description": "Suplementos de Bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002030",
+      "name": "Spa",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001005",
+      "description": "Spa de Bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002031",
+      "name": "Masajes",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001005",
+      "description": "Masajes de Bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002032",
+      "name": "Terapias y tratamientos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001005",
+      "description": "Terapias y tratamientos de Bienestar",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001006",
+      "name": "Educación",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Formación y aprendizaje",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002033",
+      "name": "Cursos y capacitaciones",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001006",
+      "description": "Cursos y capacitaciones de Educación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002034",
+      "name": "Matrículas",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001006",
+      "description": "Matrículas de Educación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002035",
+      "name": "Materiales",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001006",
+      "description": "Materiales de Educación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002036",
+      "name": "Libros",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001006",
+      "description": "Libros de Educación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002037",
+      "name": "Certificaciones",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001006",
+      "description": "Certificaciones de Educación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001007",
+      "name": "Entretenimiento",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Ocio y actividades recreativas",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002038",
+      "name": "Cine/Teatro",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Cine/Teatro de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002039",
+      "name": "Suscripciones",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Suscripciones de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002040",
+      "name": "Alcohol",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Alcohol de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002041",
+      "name": "Fiesta",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Fiesta de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002042",
+      "name": "Festivales",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Festivales de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002043",
+      "name": "Videojuegos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Videojuegos de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002044",
+      "name": "Hobbies",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001007",
+      "description": "Hobbies de Entretenimiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001008",
+      "name": "Viajes",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Gastos asociados a viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002045",
+      "name": "Tiquetes",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Tiquetes de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002046",
+      "name": "Hotel",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Hotel de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002047",
+      "name": "Comida",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Comida de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002048",
+      "name": "Transporte",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Transporte de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002049",
+      "name": "Actividades",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Actividades de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002050",
+      "name": "Seguro de viaje",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001008",
+      "description": "Seguro de viaje de Viajes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001009",
+      "name": "Ropa y Calzado",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Vestuario y accesorios personales",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002051",
+      "name": "Ropa",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001009",
+      "description": "Ropa de Ropa y Calzado",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002052",
+      "name": "Calzado",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001009",
+      "description": "Calzado de Ropa y Calzado",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002053",
+      "name": "Accesorios",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001009",
+      "description": "Accesorios de Ropa y Calzado",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001010",
+      "name": "Cuidado Personal",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Higiene, belleza y cuidado personal",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002054",
+      "name": "Cuidado facial",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001010",
+      "description": "Cuidado facial de Cuidado Personal",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002055",
+      "name": "Cuidado corporal",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001010",
+      "description": "Cuidado corporal de Cuidado Personal",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002056",
+      "name": "Maquillaje",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001010",
+      "description": "Maquillaje de Cuidado Personal",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002057",
+      "name": "Otros",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001010",
+      "description": "Otros de Cuidado Personal",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001011",
+      "name": "Comunicaciones",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Servicios de comunicación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002058",
+      "name": "Celular",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001011",
+      "description": "Celular de Comunicaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002059",
+      "name": "Internet",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001011",
+      "description": "Internet de Comunicaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002060",
+      "name": "Telefonía",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001011",
+      "description": "Telefonía de Comunicaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002061",
+      "name": "Otros",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001011",
+      "description": "Otros de Comunicaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001012",
+      "name": "Gastos Personales",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Gastos personales no recurrentes",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002062",
+      "name": "Regalos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001012",
+      "description": "Regalos de Gastos Personales",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002063",
+      "name": "Donaciones",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001012",
+      "description": "Donaciones de Gastos Personales",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002064",
+      "name": "Rifas",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001012",
+      "description": "Rifas de Gastos Personales",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002065",
+      "name": "Otros",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001012",
+      "description": "Otros de Gastos Personales",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001013",
+      "name": "Mascota",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Cuidado y bienestar de mascotas",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002066",
+      "name": "Colegio",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Colegio de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002067",
+      "name": "Veterinario",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Veterinario de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002068",
+      "name": "Medicamentos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Medicamentos de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002069",
+      "name": "Comida",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Comida de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002070",
+      "name": "Guardería",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Guardería de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002071",
+      "name": "Accesorios",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Accesorios de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002072",
+      "name": "Higiene",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001013",
+      "description": "Higiene de Mascota",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000001014",
+      "name": "Impuestos y Obligaciones",
+      "movement_type": "EXPENSE",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Impuestos y obligaciones financieras",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002073",
+      "name": "Impuestos",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001014",
+      "description": "Impuestos de Impuestos y Obligaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002074",
+      "name": "Multas",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001014",
+      "description": "Multas de Impuestos y Obligaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002075",
+      "name": "Trámites",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001014",
+      "description": "Trámites de Impuestos y Obligaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002076",
+      "name": "Comisiones bancarias",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001014",
+      "description": "Comisiones bancarias de Impuestos y Obligaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000002077",
+      "name": "Otros",
+      "movement_type": "EXPENSE",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000001014",
+      "description": "Otros de Impuestos y Obligaciones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000003001",
+      "name": "Salario",
+      "movement_type": "INCOME",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Ingresos derivados del trabajo dependiente",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004001",
+      "name": "Sueldo mensual",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Sueldo mensual de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004002",
+      "name": "Bonos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Bonos de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004003",
+      "name": "Horas extras",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Horas extras de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004004",
+      "name": "Comisiones",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Comisiones de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004005",
+      "name": "Prestaciones",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Prestaciones de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004006",
+      "name": "Otros",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003001",
+      "description": "Otros de Salario",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000003002",
+      "name": "Negocios y Freelance",
+      "movement_type": "INCOME",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Ingresos por actividad independiente",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004007",
+      "name": "Freelance",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003002",
+      "description": "Freelance de Negocios y Freelance",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004008",
+      "name": "Servicios profesionales",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003002",
+      "description": "Servicios profesionales de Negocios y Freelance",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004009",
+      "name": "Ventas de bienes",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003002",
+      "description": "Ventas de bienes de Negocios y Freelance",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004010",
+      "name": "Ventas de productos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003002",
+      "description": "Ventas de productos de Negocios y Freelance",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004011",
+      "name": "Otros",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003002",
+      "description": "Otros de Negocios y Freelance",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000003003",
+      "name": "Ingresos por Capital",
+      "movement_type": "INCOME",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Rendimientos de activos e inversiones",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004012",
+      "name": "Dividendos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003003",
+      "description": "Dividendos de Ingresos por Capital",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004013",
+      "name": "Intereses",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003003",
+      "description": "Intereses de Ingresos por Capital",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004014",
+      "name": "Rendimientos de inversiones",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003003",
+      "description": "Rendimientos de inversiones de Ingresos por Capital",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004015",
+      "name": "Alquileres",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003003",
+      "description": "Alquileres de Ingresos por Capital",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004016",
+      "name": "Otros",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003003",
+      "description": "Otros de Ingresos por Capital",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000003004",
+      "name": "Otros Ingresos",
+      "movement_type": "INCOME",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Ingresos no recurrentes o misceláneos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004017",
+      "name": "Regalos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003004",
+      "description": "Regalos de Otros Ingresos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004018",
+      "name": "Subsidios",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003004",
+      "description": "Subsidios de Otros Ingresos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004019",
+      "name": "Reembolsos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003004",
+      "description": "Reembolsos de Otros Ingresos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004020",
+      "name": "Premios",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003004",
+      "description": "Premios de Otros Ingresos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004021",
+      "name": "Otros",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003004",
+      "description": "Otros de Otros Ingresos",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000003005",
+      "name": "Préstamos y Financiamiento",
+      "movement_type": "INCOME",
+      "level": "MACRO",
+      "parent_id": null,
+      "description": "Entradas de efectivo por financiación",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004022",
+      "name": "Préstamos recibidos",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003005",
+      "description": "Préstamos recibidos de Préstamos y Financiamiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000004023",
+      "name": "Otros",
+      "movement_type": "INCOME",
+      "level": "MICRO",
+      "parent_id": "00000000-0000-4000-8000-000000003005",
+      "description": "Otros de Préstamos y Financiamiento",
+      "is_active": true,
+      "origin": "database/seeds/0002_categories_hierarchical.sql"
+    }
+  ]
+}

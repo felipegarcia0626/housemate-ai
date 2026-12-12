@@ -1,0 +1,30 @@
+SELECT current_setting('TimeZone') AS a354_old_timezone, current_setting('DateStyle') AS a354_old_datestyle \gset
+-- psql variables are quoted as literals. Return only the deterministic digest.
+SET LOCAL TIME ZONE 'UTC';
+SET LOCAL DateStyle TO 'ISO, YMD';
+WITH households AS (
+    SELECT id, name, created_at FROM public.tb_households
+    WHERE name COLLATE "C" = 'Personal'
+), members AS (
+    SELECT id, household_id, user_id, display_name, created_at, role, status
+    FROM public.tb_household_members WHERE household_id IN (SELECT id FROM households)
+), profiles AS (
+    SELECT id, display_name, external_identifier, created_at, auth_user_id
+    FROM public.tb_users WHERE id IN (SELECT user_id FROM members)
+), payload AS (SELECT jsonb_build_array(
+    (SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM households h),
+    (SELECT jsonb_agg(to_jsonb(u) ORDER BY u.id) FROM profiles u),
+    (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM members m)
+)::text AS body)
+SELECT encode(sha256(convert_to(body, 'UTF8')), 'hex') AS capture_sha256,
+       encode(convert_to(body, 'UTF8'), 'hex') AS capture_hex
+FROM payload
+WHERE (SELECT count(*) FROM households) = 1
+  AND EXISTS (SELECT FROM households WHERE id = :'personal_id'::uuid)
+  AND EXISTS (SELECT FROM profiles WHERE id = :'profile_id'::uuid AND auth_user_id = :'auth_id'::uuid)
+  AND EXISTS (SELECT FROM members WHERE user_id = :'profile_id'::uuid AND role='OWNER' AND status='ACTIVE')
+  AND NOT EXISTS (SELECT FROM profiles p LEFT JOIN auth.users a ON a.id=p.auth_user_id
+                  WHERE a.id IS NULL OR a.deleted_at IS NOT NULL OR a.banned_until > now()
+                    OR a.email_confirmed_at IS NULL OR coalesce(btrim(a.email),'')='')
+\gset
+SELECT set_config('TimeZone', :'a354_old_timezone', true) AS tz, set_config('DateStyle', :'a354_old_datestyle', true) AS ds \gset a354_reset_

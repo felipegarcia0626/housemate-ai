@@ -1,0 +1,20 @@
+{
+  "id": "A3.53-local-v1",
+  "mode": "disposable-loopback-only",
+  "projectReferenceForFutureApproval": "ikrnstbdpthdejiqrzoz",
+  "artifacts": {
+    "deployment/housemate-rebuild-rehearsal/perimeter-hosted.json": "C4B9C5485BD683C3B413240AB379E83AA9D86F36A1C6D1E097D9F2F28867C5A5",
+    "deployment/housemate-rebuild-rehearsal/perimeter-guard.sql": "86163A5284422AAFCFCB7E19FB68ECE1FF78F228085A604DC7661777C9BA304B",
+    "deployment/housemate-rebuild-rehearsal/guard-probes.sql": "A73F83DDB13E7A0802F64581FF71DA19DDB9E5659F625CF60080D103A3E9EEA7",
+    "deployment/housemate-rebuild-rehearsal/retirement.sql": "D502B2C941D28C211B5E5B5CFD23B54A1B3330F6FF66A72A014F0928CB0B6615",
+    "deployment/housemate/manifest.json": "6315042854C3D4AA100A2CAFE2CCF8BD4279DB5B243D497041270BC8413962CB",
+    "deployment/housemate/supabase/migrations/20261123000100_housemate_clean_baseline.sql": "2023DC441628B3B90FF6E6FAD6C8D03274EEC9D715822E999CB77531B45ADDBC",
+    "deployment/housemate/categories-only.sql": "C1AE831C54EC3624EC7289E2D8D2CCC55D5778A7BEE81DDF3968E5624C117F9B",
+    "deployment/housemate-notification-fix/manifest.json": "0AE33911E0CF27B6F8C30A06919A9523A11C42DF4AFF028FEA06BB1543F5801A",
+    "database/migrations/0065_reconcile_notification_privileges.sql": "9F93DCDAFA21C759E50D1D98292DE22D79F1EA52B7C591188393F9E98F4EE48C"
+  },
+  "excludedMigration": "0063",
+  "syntheticBaselineThrough": "0042",
+  "sequence": ["fixture", "prefix", "restrict-retirement", "baseline", "0065", "categories", "personal-restore", "validation"],
+  "remoteExecutionEnabled": false
+}

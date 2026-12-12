@@ -1,0 +1,26 @@
+\set ON_ERROR_STOP on
+\set VERBOSITY sqlstate
+BEGIN READ ONLY;
+SET LOCAL search_path TO pg_catalog;
+SET LOCAL statement_timeout TO '30s';
+\ir a354-personal-digest.psql
+SELECT :'capture_sha256' = :'expected_digest'
+   AND (SELECT count(*) FROM public.tb_categories) = 134
+   AND NOT EXISTS (SELECT FROM public.tb_expenses)
+   AND NOT EXISTS (SELECT FROM public.tb_incomes)
+   AND NOT EXISTS (SELECT FROM public.tb_receipts)
+   AND NOT EXISTS (SELECT FROM public.tb_notifications)
+   AND EXISTS (SELECT FROM pg_publication p JOIN pg_publication_rel r ON r.prpubid=p.oid
+               WHERE p.pubname='supabase_realtime' AND r.prrelid='public.tb_notifications'::regclass
+                 AND r.prattrs IS NULL AND r.prqual IS NULL)
+   AND NOT has_table_privilege('anon','public.tb_notifications','TRUNCATE')
+   AND NOT has_table_privilege('authenticated','public.tb_notifications','TRUNCATE')
+   AND has_column_privilege('authenticated','public.tb_notifications','read_at','UPDATE')
+   AND current_setting('transaction_read_only')='on' AS a354_post_ok
+\gset
+\if :a354_post_ok
+ROLLBACK;
+\echo A354_POST_COMMIT_VERIFIED
+\else
+DO $$ BEGIN RAISE EXCEPTION 'A354 post-commit mismatch' USING ERRCODE='P3545'; END $$;
+\endif

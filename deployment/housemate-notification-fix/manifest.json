@@ -1,0 +1,58 @@
+{
+  "extensionId": "A3.40-notification-privileges",
+  "projectRef": "ikrnstbdpthdejiqrzoz",
+  "status": "local candidate",
+  "basePackage": "deployment/housemate",
+  "artifacts": [
+    {
+      "path": "deployment/housemate/manifest.json",
+      "sha256": "6315042854c3d4aa100a2cafe2ccf8bd4279db5b243d497041270bc8413962cb"
+    },
+    {
+      "path": "deployment/housemate/supabase/migrations/20261123000100_housemate_clean_baseline.sql",
+      "sha256": "2023dc441628b3b90ff6e6fad6c8d03274eec9d715822e999cb77531b45addbc"
+    },
+    {
+      "path": "deployment/housemate/categories-only.sql",
+      "sha256": "c1ae831c54ec3624ec7289e2d8d2ccc55d5778a7bee81ddf3968e5624c117f9b"
+    }
+  ],
+  "exclusions": [
+    "database/migrations/0063_reconcile_user_identifier_and_pending_proposal_version.sql"
+  ],
+  "orderedSteps": [
+    {
+      "phase": "baseline",
+      "id": "20261123000100",
+      "path": "deployment/housemate/supabase/migrations/20261123000100_housemate_clean_baseline.sql"
+    },
+    {
+      "phase": "notifications_schema_ready",
+      "relation": "public.tb_notifications",
+      "data": "empty; no export, migration or restore"
+    },
+    {
+      "phase": "post_recreation_migration",
+      "id": "0065",
+      "path": "database/migrations/0065_reconcile_notification_privileges.sql",
+      "sha256": "9f93dcdafa21c759e50d1d98292de22d79f1ea52b7c591188393f9e98f4ee48c",
+      "reapplyAfterRelationRecreation": true
+    },
+    {
+      "phase": "categories_seed",
+      "path": "deployment/housemate/categories-only.sql"
+    },
+    {
+      "phase": "verify_acl_rls"
+    },
+    {
+      "phase": "verify_notification_operations"
+    },
+    {
+      "phase": "verify_realtime_membership_separately"
+    },
+    {
+      "phase": "traffic_requires_independent_approval"
+    }
+  ]
+}

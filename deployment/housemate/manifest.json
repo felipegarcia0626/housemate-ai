@@ -1,0 +1,540 @@
+{
+  "projectRef": "ikrnstbdpthdejiqrzoz",
+  "status": "local candidate",
+  "baselineId": "20261123000100",
+  "baseline": "supabase/migrations/20261123000100_housemate_clean_baseline.sql",
+  "baselineSha256": "2023dc441628b3b90ff6e6fad6c8d03274eec9d715822e999cb77531b45addbc",
+  "included": [
+    {
+      "source": "database/migrations/0001_initial_persistence.sql",
+      "sourceSha256": "c5fc78ff3cb147504dc1296772eeecebcd7751801f69f21fcb63f2f6b98fa329",
+      "appliedSha256": "c5fc78ff3cb147504dc1296772eeecebcd7751801f69f21fcb63f2f6b98fa329",
+      "mode": "original",
+      "firstSqlLine": 2,
+      "lastSqlLine": 559
+    },
+    {
+      "source": "database/migrations/0002_grant_expense_read_access.sql",
+      "sourceSha256": "5b181e6e63a2120beda4eb1c0752ee4f435a3b4d3cc10b462dd75990b43c319a",
+      "appliedSha256": "5b181e6e63a2120beda4eb1c0752ee4f435a3b4d3cc10b462dd75990b43c319a",
+      "mode": "original",
+      "firstSqlLine": 561,
+      "lastSqlLine": 573
+    },
+    {
+      "source": "database/migrations/0003_expense_write_access.sql",
+      "sourceSha256": "1e805c8b8e7a7884a1a3e3c44ce2e74be10f0caf45549489979e74f26419aafe",
+      "appliedSha256": "1e805c8b8e7a7884a1a3e3c44ce2e74be10f0caf45549489979e74f26419aafe",
+      "mode": "original",
+      "firstSqlLine": 575,
+      "lastSqlLine": 838
+    },
+    {
+      "source": "database/migrations/0004_expense_update_access.sql",
+      "sourceSha256": "690fedb74d8d9c1d7e9d26cd7135f7cd0388f6f87249bde050e9dd69a04fc863",
+      "appliedSha256": "690fedb74d8d9c1d7e9d26cd7135f7cd0388f6f87249bde050e9dd69a04fc863",
+      "mode": "original",
+      "firstSqlLine": 840,
+      "lastSqlLine": 1163
+    },
+    {
+      "source": "database/migrations/0005_expense_delete_access.sql",
+      "sourceSha256": "9e1bedf0b6b8f7e5536df3282217b9857c88234c19d6a149cb6820639d266217",
+      "appliedSha256": "9e1bedf0b6b8f7e5536df3282217b9857c88234c19d6a149cb6820639d266217",
+      "mode": "original",
+      "firstSqlLine": 1165,
+      "lastSqlLine": 1225
+    },
+    {
+      "source": "database/migrations/0006_grant_income_read_access.sql",
+      "sourceSha256": "5ee1c044ea0b68bfb09f39d2b5fe388b819e5f3918378ce2740c31c850067832",
+      "appliedSha256": "5ee1c044ea0b68bfb09f39d2b5fe388b819e5f3918378ce2740c31c850067832",
+      "mode": "original",
+      "firstSqlLine": 1227,
+      "lastSqlLine": 1234
+    },
+    {
+      "source": "database/migrations/0007_grant_income_create_access.sql",
+      "sourceSha256": "65f4ec2e49ff9d56171fad5b96b456aa185c0684fc1942f866d8fc68836023c4",
+      "appliedSha256": "65f4ec2e49ff9d56171fad5b96b456aa185c0684fc1942f866d8fc68836023c4",
+      "mode": "original",
+      "firstSqlLine": 1236,
+      "lastSqlLine": 1243
+    },
+    {
+      "source": "database/migrations/0008_grant_income_update_access.sql",
+      "sourceSha256": "3aad1b7b0d06ddba35459e0c43b60d8ba61cc6ba24e67a742c29372eb338a77c",
+      "appliedSha256": "3aad1b7b0d06ddba35459e0c43b60d8ba61cc6ba24e67a742c29372eb338a77c",
+      "mode": "original",
+      "firstSqlLine": 1245,
+      "lastSqlLine": 1258
+    },
+    {
+      "source": "database/migrations/0009_grant_income_delete_access.sql",
+      "sourceSha256": "b26ebe775cbe98eeee8d02795f17ada3187aaf2660922e292314022040da41ce",
+      "appliedSha256": "b26ebe775cbe98eeee8d02795f17ada3187aaf2660922e292314022040da41ce",
+      "mode": "original",
+      "firstSqlLine": 1260,
+      "lastSqlLine": 1267
+    },
+    {
+      "source": "database/migrations/0010_grant_sharing_rule_read_access.sql",
+      "sourceSha256": "a0603cebdcedaae447134ed31a904b0c333e8964344f33f0af7e3b2dbe2d16b3",
+      "appliedSha256": "a0603cebdcedaae447134ed31a904b0c333e8964344f33f0af7e3b2dbe2d16b3",
+      "mode": "original",
+      "firstSqlLine": 1269,
+      "lastSqlLine": 1278
+    },
+    {
+      "source": "database/migrations/0011_grant_pending_proposal_access.sql",
+      "sourceSha256": "02ad0c4ed5c6782f9fd9f339456276f5a416a6351219656db4c9963cf7c7dc27",
+      "appliedSha256": "02ad0c4ed5c6782f9fd9f339456276f5a416a6351219656db4c9963cf7c7dc27",
+      "mode": "original",
+      "firstSqlLine": 1280,
+      "lastSqlLine": 1283
+    },
+    {
+      "source": "database/migrations/0012_grant_whatsapp_integration_access.sql",
+      "sourceSha256": "d885c80ccf2ad5166f2ccd3734bb876122f04fe922946244157a5e20a2224067",
+      "appliedSha256": "d885c80ccf2ad5166f2ccd3734bb876122f04fe922946244157a5e20a2224067",
+      "mode": "original",
+      "firstSqlLine": 1285,
+      "lastSqlLine": 1296
+    },
+    {
+      "source": "database/migrations/0013_grant_receipt_access.sql",
+      "sourceSha256": "04ee97b506a3950ec4cd33b36af194da5624a9dbaf0aec2b96f4a84e6d2c6b6a",
+      "appliedSha256": "04ee97b506a3950ec4cd33b36af194da5624a9dbaf0aec2b96f4a84e6d2c6b6a",
+      "mode": "original",
+      "firstSqlLine": 1298,
+      "lastSqlLine": 1336
+    },
+    {
+      "source": "database/migrations/0014_agent_category_draft.sql",
+      "sourceSha256": "6e80e1ab01357b04761c194b5d8f8f9da9b8ac04d451b6f8af1cce88e4b90bf2",
+      "appliedSha256": "6e80e1ab01357b04761c194b5d8f8f9da9b8ac04d451b6f8af1cce88e4b90bf2",
+      "mode": "original",
+      "firstSqlLine": 1338,
+      "lastSqlLine": 1380
+    },
+    {
+      "source": "database/migrations/0015_extend_agent_draft_states.sql",
+      "sourceSha256": "5d26286cb9fd2b18808a69811b0e0e188fb3f564c80f4333cf25d3f7851ad360",
+      "appliedSha256": "5d26286cb9fd2b18808a69811b0e0e188fb3f564c80f4333cf25d3f7851ad360",
+      "mode": "original",
+      "firstSqlLine": 1382,
+      "lastSqlLine": 1415
+    },
+    {
+      "source": "database/migrations/0016_grant_pending_proposal_update_access.sql",
+      "sourceSha256": "6cb28166ce5a7f68bab0fac15657e735f00e27cf550c4c01139b6294d725cdf1",
+      "appliedSha256": "6cb28166ce5a7f68bab0fac15657e735f00e27cf550c4c01139b6294d725cdf1",
+      "mode": "original",
+      "firstSqlLine": 1417,
+      "lastSqlLine": 1424
+    },
+    {
+      "source": "database/migrations/0017_pending_proposal_terminal.sql",
+      "sourceSha256": "dd9b88dfac93de6b3a395c57cd986e542294388b02fbe7f9e204aa50916e6170",
+      "appliedSha256": "dd9b88dfac93de6b3a395c57cd986e542294388b02fbe7f9e204aa50916e6170",
+      "mode": "original",
+      "firstSqlLine": 1426,
+      "lastSqlLine": 1527
+    },
+    {
+      "source": "database/migrations/0018_confirm_pending_expense.sql",
+      "sourceSha256": "39e9f1b4b3af427523d294bf06189ac0523e237c0cdc51efd4465eaaa84c32bd",
+      "appliedSha256": "39e9f1b4b3af427523d294bf06189ac0523e237c0cdc51efd4465eaaa84c32bd",
+      "mode": "original",
+      "firstSqlLine": 1529,
+      "lastSqlLine": 1701
+    },
+    {
+      "source": "database/migrations/0019_confirm_pending_income.sql",
+      "sourceSha256": "5e14b81fe87bc52460e1ce8823909681c114e952276fa802cbad5a4121b9acd5",
+      "appliedSha256": "5e14b81fe87bc52460e1ce8823909681c114e952276fa802cbad5a4121b9acd5",
+      "mode": "original",
+      "firstSqlLine": 1703,
+      "lastSqlLine": 1864
+    },
+    {
+      "source": "database/migrations/0020_reject_pending_proposal.sql",
+      "sourceSha256": "c046d6e63635c66e0f5ece0055e50b1b76b0dd8e4952f551dec86b63ccd61765",
+      "appliedSha256": "c046d6e63635c66e0f5ece0055e50b1b76b0dd8e4952f551dec86b63ccd61765",
+      "mode": "original",
+      "firstSqlLine": 1866,
+      "lastSqlLine": 1986
+    },
+    {
+      "source": "database/migrations/0021_harden_pending_proposal_confirmation.sql",
+      "sourceSha256": "15f0e1bc15ce836a149722e197358d639be3c8a1ef601c70ee137075711010bc",
+      "appliedSha256": "15f0e1bc15ce836a149722e197358d639be3c8a1ef601c70ee137075711010bc",
+      "mode": "original",
+      "firstSqlLine": 1988,
+      "lastSqlLine": 2230
+    },
+    {
+      "source": "database/migrations/0022_hierarchical_category_schema.sql",
+      "sourceSha256": "06618467f24a6fd4055211e3ae3277a7c61f173b18aff8d91322532d609ce582",
+      "appliedSha256": "06618467f24a6fd4055211e3ae3277a7c61f173b18aff8d91322532d609ce582",
+      "mode": "original",
+      "firstSqlLine": 2232,
+      "lastSqlLine": 2356
+    },
+    {
+      "source": "database/migrations/0023_align_contextual_persistence.sql",
+      "sourceSha256": "bad4175d616a78ba4689ad7cfec4294e1ea8ccd248c8dc954ccea3bee13f0d56",
+      "appliedSha256": "bad4175d616a78ba4689ad7cfec4294e1ea8ccd248c8dc954ccea3bee13f0d56",
+      "mode": "original",
+      "firstSqlLine": 2358,
+      "lastSqlLine": 2446
+    },
+    {
+      "source": "database/migrations/0024_grant_category_insert_access.sql",
+      "sourceSha256": "ce9d553a8fc919cb6cdca7443cc9ab10d514fb4ff448c0676b5b451cafbd16a7",
+      "appliedSha256": "ce9d553a8fc919cb6cdca7443cc9ab10d514fb4ff448c0676b5b451cafbd16a7",
+      "mode": "original",
+      "firstSqlLine": 2448,
+      "lastSqlLine": 2455
+    },
+    {
+      "source": "database/migrations/0025_detach_pending_income_reference.sql",
+      "sourceSha256": "d90e2abaa57b2c4cc3b353e8706278f45b3e6e07b60a5b2fbc95462e51c0f2b5",
+      "appliedSha256": "d90e2abaa57b2c4cc3b353e8706278f45b3e6e07b60a5b2fbc95462e51c0f2b5",
+      "mode": "original",
+      "firstSqlLine": 2457,
+      "lastSqlLine": 2463
+    },
+    {
+      "source": "database/migrations/0026_link_users_to_supabase_auth.sql",
+      "sourceSha256": "a419d54c80fe6b86e9f34bc70bad1948a2a2cdaf3c6ab1eb6f66afb6ecddb5be",
+      "appliedSha256": "a419d54c80fe6b86e9f34bc70bad1948a2a2cdaf3c6ab1eb6f66afb6ecddb5be",
+      "mode": "original",
+      "firstSqlLine": 2465,
+      "lastSqlLine": 2489
+    },
+    {
+      "source": "database/migrations/0027_provision_authenticated_user.sql",
+      "sourceSha256": "b0291e955ab53c09dce16b2dc7767a7bdc829b6a63ff463a7b6c7b5d1dd95620",
+      "appliedSha256": "b0291e955ab53c09dce16b2dc7767a7bdc829b6a63ff463a7b6c7b5d1dd95620",
+      "mode": "original",
+      "firstSqlLine": 2491,
+      "lastSqlLine": 2570
+    },
+    {
+      "source": "database/migrations/0028_create_household_for_authenticated_user.sql",
+      "sourceSha256": "babcfa25b38177365abe8794aa0ee36b8197f7fadcaae2a81dcc273ee83f6911",
+      "appliedSha256": "babcfa25b38177365abe8794aa0ee36b8197f7fadcaae2a81dcc273ee83f6911",
+      "mode": "original",
+      "firstSqlLine": 2572,
+      "lastSqlLine": 2663
+    },
+    {
+      "source": "database/migrations/0029_create_household_invitations.sql",
+      "sourceSha256": "45168b86a444b37a305968abf45a6023289d97f981512fb945bf7c85970463ed",
+      "appliedSha256": "45168b86a444b37a305968abf45a6023289d97f981512fb945bf7c85970463ed",
+      "mode": "original",
+      "firstSqlLine": 2665,
+      "lastSqlLine": 2825
+    },
+    {
+      "source": "database/migrations/0030_household_membership_lifecycle.sql",
+      "sourceSha256": "df04f01dbbb1f8c90c732671546968dd4da7693af3d5d76f5c891cf74e7d3468",
+      "appliedSha256": "94366994d5cc2fa242c969581cf37d69466ce2175401efd2dbf8a58b6541794f",
+      "mode": "A3.21 empty-state guard",
+      "firstSqlLine": 2827,
+      "lastSqlLine": 2950
+    },
+    {
+      "source": "database/migrations/0031_create_notifications.sql",
+      "sourceSha256": "d810b19d16eef446d22e7cda91bfa8a043378ab8f078e5e647c9becdc4c55b2a",
+      "appliedSha256": "d810b19d16eef446d22e7cda91bfa8a043378ab8f078e5e647c9becdc4c55b2a",
+      "mode": "original",
+      "firstSqlLine": 2952,
+      "lastSqlLine": 3051
+    },
+    {
+      "source": "database/migrations/0032_integrate_household_notifications.sql",
+      "sourceSha256": "0e289d0a93952d0ed1232b74b55166b0c38465b239edec27b078a8457b8f3344",
+      "appliedSha256": "0e289d0a93952d0ed1232b74b55166b0c38465b239edec27b078a8457b8f3344",
+      "mode": "original",
+      "firstSqlLine": 3053,
+      "lastSqlLine": 3209
+    },
+    {
+      "source": "database/migrations/0033_accept_household_invitation_by_id.sql",
+      "sourceSha256": "1e65afc398b51c282af064ab3109de26b34b667037c84ff3713adf1583c83b87",
+      "appliedSha256": "1e65afc398b51c282af064ab3109de26b34b667037c84ff3713adf1583c83b87",
+      "mode": "original",
+      "firstSqlLine": 3211,
+      "lastSqlLine": 3283
+    },
+    {
+      "source": "database/migrations/0034_idempotent_household_owner_transfer.sql",
+      "sourceSha256": "6f5d216592fc620ee2ddadef8ee4af5026a60dc9aa34d69bc2e64897a798aaa3",
+      "appliedSha256": "6f5d216592fc620ee2ddadef8ee4af5026a60dc9aa34d69bc2e64897a798aaa3",
+      "mode": "original",
+      "firstSqlLine": 3285,
+      "lastSqlLine": 3355
+    },
+    {
+      "source": "database/migrations/0035_household_owner_transfer_idempotency.sql",
+      "sourceSha256": "5fb4d43f01620f05f27d1a8b34980eebd8d8b2a42b4e031228a90d89bdedebbf",
+      "appliedSha256": "5fb4d43f01620f05f27d1a8b34980eebd8d8b2a42b4e031228a90d89bdedebbf",
+      "mode": "original",
+      "firstSqlLine": 3357,
+      "lastSqlLine": 3421
+    },
+    {
+      "source": "database/migrations/0036_grant_household_invitations_service_role_select.sql",
+      "sourceSha256": "48d7598d0013d5c87c320009daa1c2d1f011665403dbceef4ba9760fd4939c6b",
+      "appliedSha256": "48d7598d0013d5c87c320009daa1c2d1f011665403dbceef4ba9760fd4939c6b",
+      "mode": "original",
+      "firstSqlLine": 3423,
+      "lastSqlLine": 3428
+    },
+    {
+      "source": "database/migrations/0037_enable_notifications_realtime.sql",
+      "sourceSha256": "869c83324a5b726db567541f0a5ec9f3b937dd3437cb93326218f6a160ff8c18",
+      "appliedSha256": "869c83324a5b726db567541f0a5ec9f3b937dd3437cb93326218f6a160ff8c18",
+      "mode": "original",
+      "firstSqlLine": 3430,
+      "lastSqlLine": 3444
+    },
+    {
+      "source": "database/migrations/0038_household_invitation_idempotency.sql",
+      "sourceSha256": "e63804909407da6b189128454ee8d20b3b9491dbe390bc07219240d904992400",
+      "appliedSha256": "e63804909407da6b189128454ee8d20b3b9491dbe390bc07219240d904992400",
+      "mode": "original",
+      "firstSqlLine": 3446,
+      "lastSqlLine": 3582
+    },
+    {
+      "source": "database/migrations/0039_fix_notifications_realtime_select_policy.sql",
+      "sourceSha256": "a751b66c4ade0e64fd21798b230abda8c14ab658f0db81b9534e5c39e9185344",
+      "appliedSha256": "a751b66c4ade0e64fd21798b230abda8c14ab658f0db81b9534e5c39e9185344",
+      "mode": "original",
+      "firstSqlLine": 3584,
+      "lastSqlLine": 3624
+    },
+    {
+      "source": "database/migrations/0040_whatsapp_persistent_household_selection.sql",
+      "sourceSha256": "2c29d8f3ed2fae8fe24173b32744ca66ce72ab40252b805e775677a9c1a700c1",
+      "appliedSha256": "2c29d8f3ed2fae8fe24173b32744ca66ce72ab40252b805e775677a9c1a700c1",
+      "mode": "original",
+      "firstSqlLine": 3626,
+      "lastSqlLine": 4286
+    },
+    {
+      "source": "database/migrations/0041_whatsapp_membership_row_lock.sql",
+      "sourceSha256": "a17a84b00d45771ef08645bda4f3ac958a5fc2dc43eafaff88fd0d29220549bd",
+      "appliedSha256": "a17a84b00d45771ef08645bda4f3ac958a5fc2dc43eafaff88fd0d29220549bd",
+      "mode": "original",
+      "firstSqlLine": 4288,
+      "lastSqlLine": 4643
+    },
+    {
+      "source": "database/migrations/0042_financial_eligibility.sql",
+      "sourceSha256": "e624d0092f2d81f8ec917979f35f6879364af9cafcfab582b6de97a79e98ed3a",
+      "appliedSha256": "e624d0092f2d81f8ec917979f35f6879364af9cafcfab582b6de97a79e98ed3a",
+      "mode": "original",
+      "firstSqlLine": 4645,
+      "lastSqlLine": 4854
+    },
+    {
+      "source": "database/migrations/0043_whatsapp_linking_persistence.sql",
+      "sourceSha256": "6b4388d175e0931c32748b17ab35a4bbfcb38a30af21fa489b56fbcea2d37589",
+      "appliedSha256": "6b4388d175e0931c32748b17ab35a4bbfcb38a30af21fa489b56fbcea2d37589",
+      "mode": "original",
+      "firstSqlLine": 4856,
+      "lastSqlLine": 5110
+    },
+    {
+      "source": "database/migrations/0044_whatsapp_authorized_leases.sql",
+      "sourceSha256": "b5856304a86c3edd7491312d819f6be5af39a298ead8d012f97511de531f4983",
+      "appliedSha256": "b5856304a86c3edd7491312d819f6be5af39a298ead8d012f97511de531f4983",
+      "mode": "original",
+      "firstSqlLine": 5112,
+      "lastSqlLine": 5680
+    },
+    {
+      "source": "database/migrations/0045_whatsapp_lease_expiry_recheck.sql",
+      "sourceSha256": "d81b95972b8a794806172f3c79cb73e4305126b5a8d65e20eb65ba674410c237",
+      "appliedSha256": "d81b95972b8a794806172f3c79cb73e4305126b5a8d65e20eb65ba674410c237",
+      "mode": "original",
+      "firstSqlLine": 5682,
+      "lastSqlLine": 5736
+    },
+    {
+      "source": "database/migrations/0046_whatsapp_event_receipts.sql",
+      "sourceSha256": "0fd69ebbd02171a2a74466c4a90b2b198a41cd060825835d7a4983022c18cd1f",
+      "appliedSha256": "0fd69ebbd02171a2a74466c4a90b2b198a41cd060825835d7a4983022c18cd1f",
+      "mode": "original",
+      "firstSqlLine": 5738,
+      "lastSqlLine": 6207
+    },
+    {
+      "source": "database/migrations/0047_whatsapp_event_operations.sql",
+      "sourceSha256": "4bb2dfc04983e45c3cb38530b1c1dfb45ed28ab8ef61e863935ebfe674adfb3b",
+      "appliedSha256": "4bb2dfc04983e45c3cb38530b1c1dfb45ed28ab8ef61e863935ebfe674adfb3b",
+      "mode": "original",
+      "firstSqlLine": 6209,
+      "lastSqlLine": 6390
+    },
+    {
+      "source": "database/migrations/0048_web_jwt_financial_context.sql",
+      "sourceSha256": "2adadf317cbc5d9aee453eab2a446adf2b193a0c77bbe216fe6efb05b43862f9",
+      "appliedSha256": "2adadf317cbc5d9aee453eab2a446adf2b193a0c77bbe216fe6efb05b43862f9",
+      "mode": "original",
+      "firstSqlLine": 6392,
+      "lastSqlLine": 6455
+    },
+    {
+      "source": "database/migrations/0049_restrict_agent_category_drafts_access.sql",
+      "sourceSha256": "ba45577420b2d01d48dde7b2cdf7681c094d4c6c6d9e1994f7dc002fead8af72",
+      "appliedSha256": "ba45577420b2d01d48dde7b2cdf7681c094d4c6c6d9e1994f7dc002fead8af72",
+      "mode": "original",
+      "firstSqlLine": 6457,
+      "lastSqlLine": 6481
+    },
+    {
+      "source": "database/migrations/0050_nullable_tb_users_external_identifier.sql",
+      "sourceSha256": "faf77db31b84278edf574886d7671c6875540f47d0efa92930095cafb77849e7",
+      "appliedSha256": "faf77db31b84278edf574886d7671c6875540f47d0efa92930095cafb77849e7",
+      "mode": "original",
+      "firstSqlLine": 6483,
+      "lastSqlLine": 6489
+    },
+    {
+      "source": "database/migrations/0051_whatsapp_admission_drain_barrier.sql",
+      "sourceSha256": "09a144578d5bbcce88356bee4e9a8d86742427be9bd17f9ae7a95f9bb8af6ada",
+      "appliedSha256": "09a144578d5bbcce88356bee4e9a8d86742427be9bd17f9ae7a95f9bb8af6ada",
+      "mode": "original",
+      "firstSqlLine": 6491,
+      "lastSqlLine": 7037
+    },
+    {
+      "source": "database/migrations/0052_revoke_legacy_financial_write_paths.sql",
+      "sourceSha256": "a90160b6ed399a3f3ac657fd144eb1610786299707a3bd19ebe7cdad6786e2ca",
+      "appliedSha256": "a90160b6ed399a3f3ac657fd144eb1610786299707a3bd19ebe7cdad6786e2ca",
+      "mode": "original",
+      "firstSqlLine": 7039,
+      "lastSqlLine": 7278
+    },
+    {
+      "source": "database/migrations/0053_web_financial_crud_jwt.sql",
+      "sourceSha256": "16659e20aaf403e734ca83adcd38de12daa1c467d8332f443c21046ff1522876",
+      "appliedSha256": "16659e20aaf403e734ca83adcd38de12daa1c467d8332f443c21046ff1522876",
+      "mode": "original",
+      "firstSqlLine": 7280,
+      "lastSqlLine": 7910
+    },
+    {
+      "source": "database/migrations/0054_web_pending_proposal_jwt.sql",
+      "sourceSha256": "8c3fe308a3d8951dff9eac539daddc7b7f7175f88c9b760480d7b3969678fb27",
+      "appliedSha256": "8c3fe308a3d8951dff9eac539daddc7b7f7175f88c9b760480d7b3969678fb27",
+      "mode": "original",
+      "firstSqlLine": 7912,
+      "lastSqlLine": 8570
+    },
+    {
+      "source": "database/migrations/0055_web_pending_proposal_lifecycle_jwt.sql",
+      "sourceSha256": "233fbd10495a9514aadabe1b399f4fc0bc0c6c3ffdcf178ec322f079df9b89e6",
+      "appliedSha256": "233fbd10495a9514aadabe1b399f4fc0bc0c6c3ffdcf178ec322f079df9b89e6",
+      "mode": "original",
+      "firstSqlLine": 8572,
+      "lastSqlLine": 9107
+    },
+    {
+      "source": "database/migrations/0056_pending_proposal_monotonic_version.sql",
+      "sourceSha256": "8078fc74321749c91acaeb7c65bbf47fb19e38b7b1ab3969bebef472636abd4f",
+      "appliedSha256": "8078fc74321749c91acaeb7c65bbf47fb19e38b7b1ab3969bebef472636abd4f",
+      "mode": "original",
+      "firstSqlLine": 9109,
+      "lastSqlLine": 9565
+    },
+    {
+      "source": "database/migrations/0057_whatsapp_proposal_rejection_checkpoint.sql",
+      "sourceSha256": "036704748422235a4c220a1dc396bd0afc4beca4392eed163f97391c15404c05",
+      "appliedSha256": "036704748422235a4c220a1dc396bd0afc4beca4392eed163f97391c15404c05",
+      "mode": "original",
+      "firstSqlLine": 9567,
+      "lastSqlLine": 9680
+    },
+    {
+      "source": "database/migrations/0058_whatsapp_proposal_compensation_checkpoint.sql",
+      "sourceSha256": "569ddd1886bd971c6a3806908fa644e95059cb89b489739b65a74ed15a97b451",
+      "appliedSha256": "569ddd1886bd971c6a3806908fa644e95059cb89b489739b65a74ed15a97b451",
+      "mode": "original",
+      "firstSqlLine": 9682,
+      "lastSqlLine": 9920
+    },
+    {
+      "source": "database/migrations/0059_whatsapp_ambiguous_receipt_evidence.sql",
+      "sourceSha256": "9b66d56fa49e66e0062ace47438235e42c3c830eeb23964d758ee04dce9eee4f",
+      "appliedSha256": "9b66d56fa49e66e0062ace47438235e42c3c830eeb23964d758ee04dce9eee4f",
+      "mode": "original",
+      "firstSqlLine": 9922,
+      "lastSqlLine": 10369
+    },
+    {
+      "source": "database/migrations/0060_whatsapp_legacy_identity_retirement.sql",
+      "sourceSha256": "cb0e5a33897ebf221e405d3e4efb0b4daa7ae7945c6032d7ab3cecff1d8c842e",
+      "appliedSha256": "cb0e5a33897ebf221e405d3e4efb0b4daa7ae7945c6032d7ab3cecff1d8c842e",
+      "mode": "original",
+      "firstSqlLine": 10371,
+      "lastSqlLine": 10585
+    },
+    {
+      "source": "database/migrations/0061_pending_proposal_service_role_write_cut.sql",
+      "sourceSha256": "0187ca2f84adff7247f5f6fa07de906800aed9b50109caf4e4a1c484172a63f1",
+      "appliedSha256": "0187ca2f84adff7247f5f6fa07de906800aed9b50109caf4e4a1c484172a63f1",
+      "mode": "original",
+      "firstSqlLine": 10587,
+      "lastSqlLine": 10700
+    },
+    {
+      "source": "database/migrations/0062_internal_financial_confirmation.sql",
+      "sourceSha256": "112e071926714e0e718fc31f0ba68b8197d11de0ec17a37db59e5a57acd37346",
+      "appliedSha256": "112e071926714e0e718fc31f0ba68b8197d11de0ec17a37db59e5a57acd37346",
+      "mode": "original",
+      "firstSqlLine": 10702,
+      "lastSqlLine": 10770
+    },
+    {
+      "source": "database/migrations/0064_provision_personal_household_owner.sql",
+      "sourceSha256": "41d88430a7c5bfb4675f1064f9d2893f9b8ae4391c2c1c12eb40a4f7b050e42b",
+      "appliedSha256": "41d88430a7c5bfb4675f1064f9d2893f9b8ae4391c2c1c12eb40a4f7b050e42b",
+      "mode": "original",
+      "firstSqlLine": 10772,
+      "lastSqlLine": 10848
+    }
+  ],
+  "excluded": [
+    {
+      "source": "database/migrations/0063_reconcile_user_identifier_and_pending_proposal_version.sql",
+      "sha256": "3beb28b8e5ed9d2d80250a2f5abd874018f4bc0515c4ffd4824eefa1bf784797",
+      "reason": "Excluded by A3.22"
+    }
+  ],
+  "variantGuard": "tests/fixtures/a3-21/0030-empty-path.sql",
+  "variantGuardSha256": "9efb33075552cb0e6e129690197abbf6daf59f8795e6962e66ab15eac038db31",
+  "categories": {
+    "artifact": "categories-only.sql",
+    "sha256": "c1ae831c54ec3624ec7289e2d8d2ccc55d5778a7bee81ddf3968e5624c117f9b",
+    "inputs": [
+      {
+        "source": "database/seeds/0001_initial_seed.sql",
+        "sha256": "0119a5267a9ec143cffb3365f5f9ae210def9a36ce231b676b9a19b3a831b7a1"
+      },
+      {
+        "source": "database/seeds/0002_categories_hierarchical.sql",
+        "sha256": "643f5ec81ab74e7763b86aedee2a84db8a4d85d12f97909370dd5d2bff44d068"
+      },
+      {
+        "source": "docs/architecture/a3-18-8-category-seeds.v1.json",
+        "sha256": "c3dc69102e9f668d1e2e5efd76ee2bf9fc97fd2585ea2d7e97bfeb7a5ddac35b"
+      }
+    ]
+  }
+}
