@@ -153,14 +153,12 @@ BEGIN
     END IF;
   END;
 
-  -- Legacy resolution remains available, but a different Auth-mapped account
-  -- cannot promote a sender owned by this internal user.
+  -- A legacy identifier cannot authorize ordinary traffic or be claimed by
+  -- a different Auth-mapped account during linking.
   UPDATE public.tb_users SET external_identifier = v_sender WHERE id = v_mvp;
   SELECT public.fn_resolve_whatsapp_sender(v_sender) INTO v_identity;
-  IF v_identity->>'status' IS DISTINCT FROM 'RESOLVED'
-     OR v_identity->>'origin' IS DISTINCT FROM 'LEGACY'
-     OR (v_identity->>'userId')::uuid IS DISTINCT FROM v_mvp THEN
-    RAISE EXCEPTION 'Non-null legacy sender no longer resolves to its existing owner';
+  IF v_identity->>'status' IS DISTINCT FROM 'UNAVAILABLE' THEN
+    RAISE EXCEPTION 'Non-null legacy sender authorized without a verified link';
   END IF;
   v_result := public.fn_start_whatsapp_link_challenge(
     v_auth, v_challenge, v_sender, repeat('a', 64), v_idempotency

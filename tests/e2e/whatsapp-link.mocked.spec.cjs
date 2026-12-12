@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect, devices } = require("@playwright/test");
 
 const userId = "00000000-0000-4000-8000-000000000501";
 const linkId = "00000000-0000-4000-8000-000000000987";
@@ -91,4 +91,37 @@ test("handles expiry, rate limiting, and cancellation", async ({ context, page, 
   await start(page);
   await page.getByRole("button", { name: "Cancelar solicitud" }).click();
   await expect(page.getByText("WhatsApp sin vincular.")).toBeVisible();
+});
+
+test.describe("mobile chat handoff", () => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["Pixel 7"];
+  test.use({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+
+  test("copies the current command for the existing chat and offers manual selection if blocked", async ({ context, page, baseURL }, testInfo) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async writeText(text) {
+            if (window.clipboardBlocked) throw new Error("Clipboard denied");
+            window.copiedCommand = text;
+          },
+        },
+      });
+    });
+    const fixture = await openSettings({ context, page, baseURL }, testInfo);
+    await start(page);
+    const copy = page.getByRole("button", { name: "Copiar mensaje de vinculación" });
+    await copy.tap();
+    await expect(page.getByText("Mensaje copiado. Pégalo en tu chat con HouseMate.")).toBeVisible();
+    expect(await page.evaluate(() => window.copiedCommand)).toBe(fixture.command);
+    await page.evaluate(() => { window.clipboardBlocked = true; });
+    await copy.tap();
+    const manualCopy = page.getByLabel("Copia el mensaje y pégalo en tu chat con HouseMate");
+    await expect(manualCopy).toHaveValue(fixture.command);
+    fixture.challenge.status = "CONSUMED";
+    fixture.link = { id: linkId, verifiedAt: new Date().toISOString(), authorizationVersion: 1 };
+    await expect(page.getByText(/WhatsApp vinculado y verificado/)).toBeVisible();
+    await expect(copy).toHaveCount(0);
+    await expect(manualCopy).toHaveCount(0);
+  });
 });

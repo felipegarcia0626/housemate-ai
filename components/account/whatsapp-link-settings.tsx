@@ -29,6 +29,7 @@ export function WhatsAppLinkSettings() {
   const [state, setState] = useState<LinkViewState>();
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState<{ id: string; text: string }>();
+  const [copyFeedback, setCopyFeedback] = useState<{ id: string; copied: boolean }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const challenge = state?.challenge;
@@ -70,7 +71,8 @@ export function WhatsAppLinkSettings() {
       } catch {
         if (controller.signal.aborted) return;
       }
-      if (reachedDeadline || Date.now() >= deadline) {
+      // A request started before expiry can still return PENDING after expiry.
+      if (reachedDeadline) {
         setMessage(undefined);
         setError("Terminó la espera automática. Actualiza el estado para comprobar el resultado.");
         return;
@@ -162,9 +164,21 @@ export function WhatsAppLinkSettings() {
     }
   }
 
-  const whatsappUrl = configured && pending && message?.id === challenge.id
-    ? `https://wa.me/${businessNumber?.slice(1)}?text=${encodeURIComponent(message.text)}`
+  const pendingMessage = pending && message?.id === challenge.id ? message : undefined;
+  const whatsappUrl = configured && pendingMessage
+    ? `https://wa.me/${businessNumber?.slice(1)}?text=${encodeURIComponent(pendingMessage.text)}`
     : undefined;
+  const copyStatus = pendingMessage && copyFeedback?.id === pendingMessage.id ? copyFeedback : undefined;
+
+  async function copyMessage() {
+    if (!pendingMessage || !expiresAt || Date.now() >= Date.parse(expiresAt)) return;
+    try {
+      await navigator.clipboard.writeText(pendingMessage.text);
+      setCopyFeedback({ id: pendingMessage.id, copied: true });
+    } catch {
+      setCopyFeedback({ id: pendingMessage.id, copied: false });
+    }
+  }
 
   return (
     <section className="household-section" aria-labelledby="whatsapp-link-title">
@@ -183,6 +197,19 @@ export function WhatsAppLinkSettings() {
           {whatsappUrl
             ? <p><a href={whatsappUrl} target="_blank" rel="noopener noreferrer">Abrir WhatsApp y enviar el mensaje</a></p>
             : <p className="muted">Si ya enviaste el mensaje, actualiza el estado. Si necesitas un enlace nuevo, cancela esta solicitud.</p>}
+          {pendingMessage && (
+            <>
+              <button className="refresh" type="button" disabled={busy} onClick={() => void copyMessage()}>
+                Copiar mensaje de vinculación
+              </button>
+              {copyStatus?.copied && <p role="status">Mensaje copiado. Pégalo en tu chat con HouseMate.</p>}
+              {copyStatus && !copyStatus.copied && (
+                <label>Copia el mensaje y pégalo en tu chat con HouseMate
+                  <textarea readOnly value={pendingMessage.text} onFocus={(event) => event.currentTarget.select()} />
+                </label>
+              )}
+            </>
+          )}
           <button className="refresh" type="button" disabled={busy} onClick={() => void cancel()}>Cancelar solicitud</button>
         </>
       )}

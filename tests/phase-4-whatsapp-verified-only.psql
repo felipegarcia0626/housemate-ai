@@ -1,0 +1,86 @@
+-- Run only against a disposable cluster initialized with the sealed baseline.
+-- This test commits its synthetic pre-migration state and applies 0068 itself.
+\set ON_ERROR_STOP on
+
+BEGIN;
+INSERT INTO auth.users(id, email, email_confirmed_at)
+VALUES ('68000000-0000-4000-8000-000000000001', 'legacy-only@example.test', now()),
+       ('68000000-0000-4000-8000-000000000005', 'verified-only@example.test', now());
+INSERT INTO public.tb_users(id, auth_user_id, display_name, external_identifier)
+VALUES ('68000000-0000-4000-8000-000000000001',
+        '68000000-0000-4000-8000-000000000001', 'Legacy fixture', '12025550106'),
+       ('68000000-0000-4000-8000-000000000005',
+        '68000000-0000-4000-8000-000000000005', 'Verified-only fixture',
+        'supabase:68000000-0000-4000-8000-000000000005');
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE result JSONB;
+BEGIN
+  result := public.fn_claim_whatsapp_event(
+    'verified-only-before', '12025550106', '123456', repeat('a', 64),
+    '68000000-0000-4000-8000-000000000002'
+  );
+  IF result->>'status' IS DISTINCT FROM 'CLAIMED' OR (result->>'epoch')::bigint IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'Pre-migration LEGACY fixture did not enter the ordinary event flow';
+  END IF;
+END;
+$$;
+COMMIT;
+
+\ir ../database/migrations/0068_require_verified_whatsapp_identity.sql
+
+BEGIN;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  account UUID := '68000000-0000-4000-8000-000000000005';
+  old_token UUID := '68000000-0000-4000-8000-000000000002';
+  new_token UUID := '68000000-0000-4000-8000-000000000003';
+  challenge_id UUID := '68000000-0000-4000-8000-000000000004';
+  result JSONB;
+  unknown_result JSONB;
+  link_info JSONB;
+  claimed_epoch BIGINT;
+BEGIN
+  result := public.fn_claim_whatsapp_event('verified-only-legacy', '12025550106', '123456', repeat('b', 64), new_token);
+  unknown_result := public.fn_claim_whatsapp_event('verified-only-unknown', '12025550107', '123456', repeat('b', 64), new_token);
+  IF result IS DISTINCT FROM '{"status":"UNAVAILABLE"}'::jsonb OR unknown_result IS DISTINCT FROM result THEN
+    RAISE EXCEPTION 'LEGACY and unknown ordinary events must receive the same generic rejection';
+  END IF;
+
+  BEGIN
+    PERFORM public.fn_begin_whatsapp_event('verified-only-before', old_token, 1);
+    RAISE EXCEPTION 'Pre-migration LEGACY event was allowed to begin';
+  EXCEPTION WHEN serialization_failure THEN
+    IF SQLERRM <> 'WhatsApp event authorization is unavailable' THEN RAISE; END IF;
+  END;
+
+  result := public.fn_start_whatsapp_link_challenge(account, challenge_id, '12025550107', repeat('c', 64), challenge_id);
+  IF result->>'status' IS DISTINCT FROM 'PENDING' THEN RAISE EXCEPTION 'Link challenge unavailable'; END IF;
+  result := public.fn_complete_whatsapp_link_event(
+    'verified-only-link', '12025550107', '123456', repeat('d', 64), challenge_id, repeat('c', 64)
+  );
+  IF result IS DISTINCT FROM '{"status":"READY"}'::jsonb THEN RAISE EXCEPTION 'Reserved link event failed'; END IF;
+  link_info := public.fn_get_whatsapp_link_state(account)->'link';
+  IF link_info->>'verifiedAt' IS NULL THEN RAISE EXCEPTION 'Link is not verified'; END IF;
+
+  result := public.fn_claim_whatsapp_event('verified-only-after', '12025550107', '123456', repeat('e', 64), new_token);
+  IF result->>'status' IS DISTINCT FROM 'CLAIMED' THEN RAISE EXCEPTION 'Verified sender was not admitted'; END IF;
+  claimed_epoch := (result->>'epoch')::bigint;
+  result := public.fn_begin_whatsapp_event('verified-only-after', new_token, claimed_epoch);
+  IF result->>'status' IS DISTINCT FROM 'STARTED' THEN RAISE EXCEPTION 'Verified event could not begin'; END IF;
+
+  result := public.fn_revoke_whatsapp_link(account, (link_info->>'id')::uuid, (link_info->>'authorizationVersion')::bigint);
+  IF result->>'status' IS DISTINCT FROM 'REVOKED' THEN RAISE EXCEPTION 'Fixture could not revoke its link'; END IF;
+  result := public.fn_claim_whatsapp_event('verified-only-revoked', '12025550107', '123456', repeat('f', 64), new_token);
+  IF result IS DISTINCT FROM unknown_result THEN RAISE EXCEPTION 'Revoked sender was not rejected generically'; END IF;
+  BEGIN
+    PERFORM public.fn_assert_whatsapp_event('verified-only-after', new_token, claimed_epoch);
+    RAISE EXCEPTION 'Previously admitted event remained authorized after revocation';
+  EXCEPTION WHEN serialization_failure THEN
+    IF SQLERRM <> 'WhatsApp event authorization is unavailable' THEN RAISE; END IF;
+  END;
+END;
+$$;
+ROLLBACK;
+\echo PASS verified-only admission, linking, revocation and existing-event revalidation

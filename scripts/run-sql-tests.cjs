@@ -788,7 +788,23 @@ async function runSqlSuite(
     const migrationPaths = referenceMigrations
       ? referenceMigrations.map(({ filePath }) => filePath)
       : await sqlFiles(migrationDirectory);
+    // Keep the retired LEGACY contract and concurrency fixtures at their
+    // original schema checkpoint, then test the real migration transition.
+    const verifiedWhatsAppMigration = "0068_require_verified_whatsapp_identity.sql";
+    const verifiedWhatsAppCheckpoint = !referenceMigrations &&
+      migrationPaths.some((file) => path.basename(file) === verifiedWhatsAppMigration);
+    const verifiedWhatsAppTests = new Set([
+      "phase-4-whatsapp-authorization.sql",
+      "phase-4-whatsapp-event-receipts.sql",
+      "phase-4-whatsapp-legacy-identifier-null.sql",
+    ]);
     for (const migrationPath of migrationPaths) {
+      if (verifiedWhatsAppCheckpoint && path.basename(migrationPath) === verifiedWhatsAppMigration) {
+        if (migrationPath !== migrationPaths.at(-1)) {
+          throw new Error("Move the 0068 compatibility checkpoint before adding later migrations.");
+        }
+        break;
+      }
       throwIfSignalRequested(lifecycle);
       lifecycle.stage = `migration ${path.basename(migrationPath)}`;
       const isForensicEvidenceMigration =
@@ -1233,6 +1249,7 @@ async function runSqlSuite(
     lifecycle.stage = "run-sql-tests";
     for (const testPath of await sqlFiles(testDirectory)) {
       throwIfSignalRequested(lifecycle);
+      if (verifiedWhatsAppCheckpoint && verifiedWhatsAppTests.has(path.basename(testPath))) continue;
       if (
         [
           "phase-4-whatsapp-receipt-forensic-retention.sql",
@@ -1310,6 +1327,20 @@ async function runSqlSuite(
       "../tests/whatsapp-event-http-sql.cjs",
       postgres,
     );
+    if (verifiedWhatsAppCheckpoint) {
+      const client = postgres.getPgClient("housemate_test");
+      await client.connect();
+      try {
+        const transition = path.join(testDirectory, "phase-4-whatsapp-verified-only.psql");
+        const sql = (await expandPsqlIncludes(transition)).replace(/^\\(?:set|echo) .*$/gm, "");
+        await runSqlFile(client, transition, "WhatsApp verified-identity transition (0068)", lifecycle, sql);
+        for (const testName of verifiedWhatsAppTests) {
+          await runSqlFile(client, path.join(testDirectory, testName), `SQL test ${testName} after 0068`, lifecycle);
+        }
+      } finally {
+        await client.end();
+      }
+    }
 }
 
 function powershellExecutablePath() {

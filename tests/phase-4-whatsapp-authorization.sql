@@ -29,14 +29,16 @@ DO $$
 DECLARE u UUID := '44000000-0000-4000-8000-000000000001'; v UUID := '44000000-0000-4000-8000-000000000002'; r JSONB; e BIGINT; l UUID; stmt TEXT;
 BEGIN
   r := public.fn_resolve_whatsapp_sender('19990000201');
-  PERFORM pg_temp.authorization_status(r,'RESOLVED');
-  IF r->>'origin' <> 'LEGACY' OR (r->>'userId')::uuid IS DISTINCT FROM u THEN RAISE EXCEPTION 'Wrong legacy identity'; END IF;
+  PERFORM pg_temp.authorization_status(r,'UNAVAILABLE');
+  PERFORM pg_temp.authorization_status(public.fn_admit_whatsapp_sender('19990000201',u),'UNAVAILABLE');
+  PERFORM pg_temp.authorization_status(public.fn_start_whatsapp_link_challenge(u,u,'19990000201',repeat('1',64),u),'PENDING');
+  PERFORM pg_temp.authorization_status(public.fn_complete_whatsapp_link_challenge(u,'19990000201',repeat('1',64),'authorization-owner-link'),'LINKED');
   r := public.fn_admit_whatsapp_sender('19990000201',u);
   PERFORM pg_temp.authorization_status(r,'ADMITTED'); e := (r->>'epoch')::bigint;
-  IF NOT public.fn_assert_whatsapp_context_lease(u,u,e) THEN RAISE EXCEPTION 'Legacy lease rejected'; END IF;
+  IF NOT public.fn_assert_whatsapp_context_lease(u,u,e) THEN RAISE EXCEPTION 'Verified lease rejected'; END IF;
   PERFORM pg_temp.authorization_status(public.fn_transition_whatsapp_household_context(u,'test-emitter',u,e,'SET_SELECTION','44000000-0000-4000-8000-000000000099',u),'SELECTED');
   PERFORM public.fn_require_whatsapp_active_context(u,u,e,'44000000-0000-4000-8000-000000000099',u);
-  IF NOT public.fn_release_whatsapp_context_lease(u,u,e) THEN RAISE EXCEPTION 'Legacy release rejected'; END IF;
+  IF NOT public.fn_release_whatsapp_context_lease(u,u,e) THEN RAISE EXCEPTION 'Verified release rejected'; END IF;
   PERFORM pg_temp.authorization_status(public.fn_admit_whatsapp_sender('19990000209',u),'UNAVAILABLE');
   PERFORM pg_temp.authorization_status(public.fn_start_whatsapp_link_challenge(v,v,'19990000202',repeat('2',64),v),'PENDING');
   r := public.fn_complete_whatsapp_link_challenge(v,'19990000202',repeat('2',64),'authorization-link');
@@ -180,7 +182,7 @@ RESET ROLE;
 DO $$
 DECLARE u UUID := '44000000-0000-4000-8000-000000000001'; e BIGINT; before_row JSONB;
 BEGIN
-  e:=(public.fn_acquire_whatsapp_context_lease(u,u)->>'epoch')::bigint;
+  e:=(public.fn_admit_whatsapp_sender('19990000201',u)->>'epoch')::bigint;
   IF e IS NULL THEN RAISE EXCEPTION 'Fixture lease not acquired'; END IF;
   UPDATE public.tb_whatsapp_user_contexts SET authorization_origin=NULL,authorization_sender=NULL,authorization_link_id=NULL,authorization_version=NULL WHERE user_id=u;
   SELECT to_jsonb(t) INTO before_row FROM public.tb_whatsapp_user_contexts t WHERE user_id=u;
