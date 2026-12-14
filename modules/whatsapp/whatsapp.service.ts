@@ -716,6 +716,14 @@ async function answerSelectionMessage(
 
   const option = numericOption(text);
   if (option !== null) {
+    // A category choice belongs to the Agent draft for this conversation.
+    if (activeSelected && !isCurrentMenu(state, message.phoneNumberId)) {
+      const context = createAgentContext(message, activeSelected, lease);
+      const draft = await getActiveAgentDraft(context).catch(() => {
+        throw persistenceError();
+      });
+      if (draft?.status === "AWAITING_CATEGORY") return false;
+    }
     const transition = await transitionWhatsAppHouseholdContext(
       lease,
       message.phoneNumberId,

@@ -454,3 +454,9 @@ Este documento registra hallazgos reales detectados durante auditorías que no n
 - **Aplicación de 0067 autorizada y pendiente** La ruta Apply-A355ExpenseValidator.ps1 -Apply0067 aplica solo 0067. Valida en la misma transacción el estado previo, el cuerpo, los triggers y los ACL, y exige que el contrato de 0066 siga vigente antes, después y en la lectura independiente. Las guardas, el COMMIT y la lectura posterior pasaron en PostgreSQL 17.12 local. Evidencia A355-0067-guard-36420c0abf194daeb983f7f843c596ee. Se eliminó el clúster. El sandbox no inició la conexión alojada.
 
 - **Cierre de la edición descriptiva** El operador confirmó que 0067 quedó aplicada y que puede editar el gasto Web existente. Se verificaron apply.json y post.json de A355-0067-e683ca515e91472c809572536bec788a con COMMIT y comprobación posterior confirmados. El defecto de edición descriptiva queda cerrado. La validación de importe y gastos con ítems se acreditó localmente.
+
+### FINDING-023
+
+- **Estado** Corrección local. Publicación y verificación en el chat pendientes.
+- **Defecto** El webhook enviaba toda respuesta numérica al selector de hogares. Así, una opción de macro o microcategoría se rechazaba aunque hubiera un borrador de categoría activo.
+- **Corrección** Con un hogar activo y sin un menú de hogares vigente en el chat, la selección numérica continúa en Agent si hay un borrador `AWAITING_CATEGORY` del mismo hogar, integrante y conversación. Se conservan la precedencia de un menú de hogares vigente y el rechazo de números aislados sin borrador.

@@ -2474,6 +2474,42 @@ async function runHarness() {
   fakeActiveAgentDraft = null;
   console.log("PASS WhatsApp household switching is blocked by every live AgentDraft state");
 
+  const [, categoryOperation, categoryPayload] = draftStates[2];
+  for (const [step, selectedMacroId] of [["macro", null], ["micro", "vivienda"]]) {
+    fakeActiveAgentDraft = {
+      id: `draft-category-${step}`,
+      household_id: secondHouseholdId,
+      actor_member_id: secondHouseholdMemberId,
+      conversation_key: `whatsapp:phone-1:${sender}`,
+      source: "WHATSAPP",
+      operation_type: categoryOperation,
+      payload: { ...categoryPayload, selectedMacroId },
+      status: "AWAITING_CATEGORY",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    const beforeCategoryChoice = agentCalls.length;
+    const response = await route.POST(
+      signedRequest(rawBody(incomingPayload(`event-category-number-${step}`, "1"))),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(agentCalls.length, beforeCategoryChoice + 1);
+    assert.equal(agentCalls.at(-1).input.message, "1");
+    assert.equal(agentCalls.at(-1).context.householdId, secondHouseholdId);
+    assert.equal(whatsappUserContext.selected_household_id, secondHouseholdId);
+  }
+  fakeActiveAgentDraft.conversation_key = `whatsapp:other-phone:${sender}`;
+  const beforeForeignCategoryChoice = agentCalls.length;
+  const foreignCategoryChoice = await route.POST(
+    signedRequest(rawBody(incomingPayload("event-category-number-other-chat", "1"))),
+  );
+  assert.equal(foreignCategoryChoice.status, 200);
+  assert.equal(agentCalls.length, beforeForeignCategoryChoice);
+  assert.match(JSON.parse(sentMessages.at(-1).init.body).text.body, /No hay una selección pendiente/);
+  fakeActiveAgentDraft = null;
+  console.log("PASS WhatsApp routes numeric macro and micro choices to the active category draft");
+  console.log("PASS WhatsApp numeric category selection cannot use a draft from another conversation");
+
   fakeActiveAgentDraft = {
     id: "draft-other-household",
     household_id: householdId,
