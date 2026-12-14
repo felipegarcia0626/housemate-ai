@@ -460,3 +460,9 @@ Este documento registra hallazgos reales detectados durante auditorías que no n
 - **Estado** Corrección local. Publicación y verificación en el chat pendientes.
 - **Defecto** El webhook enviaba toda respuesta numérica al selector de hogares. Así, una opción de macro o microcategoría se rechazaba aunque hubiera un borrador de categoría activo.
 - **Corrección** Con un hogar activo y sin un menú de hogares vigente en el chat, la selección numérica continúa en Agent si hay un borrador `AWAITING_CATEGORY` del mismo hogar, integrante y conversación. Se conservan la precedencia de un menú de hogares vigente y el rechazo de números aislados sin borrador.
+
+### FINDING-024
+
+- **Evidencia** El intento de confirmación del 14 de diciembre de 2026 a las 16:53:40 de Bogotá llegó al RPC de gastos, que devolvió HTTP 400 y SQLSTATE 22023 al exigir la versión de la propuesta. El webhook devolvió HTTP 500 con `PERSISTENCE_ERROR`. La ventana del intento original de las 16:39 no tiene el mismo nivel de detalle.
+- **Defecto** El despachador de confirmación de Agent probaba el RPC de gastos antes de resolver el tipo de propuesta. Una propuesta de ingreso pendiente podía alcanzar el control de versión de gastos y abortar antes de llamar al RPC de ingresos.
+- **Corrección local** El despachador de WhatsApp consulta el tipo de la propuesta por ID, hogar, conversación, integrante y canal, y llama al confirmador correspondiente. Los RPC siguen aplicando sus controles de identidad, versión, fencing e idempotencia. Pendiente de publicación.

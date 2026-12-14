@@ -39,6 +39,7 @@ import {
   findPendingProposalForConversation,
   findLatestTerminalProposalForConversation,
   findPendingIncomeProposal,
+  findWhatsAppProposalOperation,
   rejectPendingProposal,
   PendingProposalRepositoryError,
   type WebProposalConfirmationSnapshot,
@@ -450,6 +451,27 @@ export async function confirmAgentProposal(
   | IncomeConfirmationResult
   | IncomeRejectionResult
 > {
+  if (context.source === "WHATSAPP") {
+    validateContext(context);
+    validateUuid(proposalId, "proposalId");
+    await assertWhatsAppExecutionCurrent(context);
+    const operation = await findWhatsAppProposalOperation(
+      proposalId,
+      context.householdId,
+      context.conversationKey,
+      context.actorMemberId,
+    ).catch((error) => {
+      throw mapRepositoryError(error);
+    });
+    if (operation === "CREATE_INCOME") {
+      return confirmIncomeProposal(context, proposalId);
+    }
+    if (operation === "CREATE_EXPENSE") {
+      return confirmExpenseProposal(context, proposalId);
+    }
+    throw new AgentDomainError("PROPOSAL_NOT_AVAILABLE", "Proposal not available.");
+  }
+
   try {
     return await confirmExpenseProposal(context, proposalId);
   } catch (error) {

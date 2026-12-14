@@ -471,6 +471,26 @@ export async function findPendingIncomeProposal(
     : null;
 }
 
+export async function findWhatsAppProposalOperation(
+  id: string,
+  householdId: string,
+  conversationKey: string,
+  actorMemberId: string,
+): Promise<PendingProposalRow["operation_type"] | null> {
+  const { data, error } = await getSupabaseAdminClient()
+    .from("tb_pending_proposals")
+    .select("operation_type")
+    .eq("id", id)
+    .eq("household_id", householdId)
+    .eq("conversation_key", conversationKey)
+    .eq("actor_member_id", actorMemberId)
+    .eq("source", "WHATSAPP")
+    .maybeSingle();
+
+  if (error) throw persistenceError("read WhatsApp proposal operation", error);
+  return data?.operation_type ?? null;
+}
+
 export async function findPendingProposalForConversation(
   householdId: string,
   conversationKey: string,

@@ -53,6 +53,7 @@ module.exports = async function eventHttpSql(postgres) {
         "fn_assert_whatsapp_active_context",
         "fn_release_whatsapp_context_lease",
         "fn_confirm_whatsapp_income_event",
+        "fn_confirm_whatsapp_expense_event",
         "fn_reject_whatsapp_proposal_event",
         "fn_create_whatsapp_proposal_event",
         "fn_compensate_whatsapp_proposal_event",
@@ -130,6 +131,12 @@ module.exports = async function eventHttpSql(postgres) {
           "tb_household_members",
           "tb_households",
           "tb_whatsapp_user_contexts",
+          "tb_pending_proposals",
+          "tb_incomes",
+          "tb_categories",
+          "tb_expenses",
+          "tb_expense_distributions",
+          "tb_expense_items",
         ].includes(this.table),
       );
       const values = [];
@@ -146,7 +153,11 @@ module.exports = async function eventHttpSql(postgres) {
             `SELECT to_jsonb(t) AS row FROM public.${this.table} t${where ? ` WHERE ${where}` : ""}`,
             values,
           )
-        ).rows.map((x) => x.row);
+        ).rows.map(({ row }) =>
+          this.table === "tb_pending_proposals"
+            ? { ...row, version: String(row.version) }
+            : row,
+        );
         return { data: this.singleRow ? (rows[0] ?? null) : rows, error: null };
       } catch (error) {
         return { data: null, error: { code: error.code } };
@@ -160,6 +171,11 @@ module.exports = async function eventHttpSql(postgres) {
       agentCalls++;
       await context.whatsappExecution.assertCurrent();
       if (mode === "confirm") {
+        const service = load(path.join(root, "modules/agent/agent.service.ts"));
+        const confirmed = await service.confirmAgentProposal(context, proposal.id);
+        return { type: "CONFIRMED", ...confirmed };
+      }
+      if (mode === "confirm-lost") {
         const repository = load(
           path.join(root, "modules/agent/pending-proposal.repository.ts"),
         );
@@ -283,10 +299,6 @@ module.exports = async function eventHttpSql(postgres) {
           { getSupabaseAdminClient: () => client },
         ],
         [path.join(root, "modules/agent/conversation.service.ts"), fakeAgent],
-        [
-          path.join(root, "modules/agent/agent.service.ts"),
-          { findActiveProposalId: async () => proposal?.id ?? null },
-        ],
       ]),
     );
     const route = load(path.join(root, "app/api/webhooks/whatsapp/route.ts"));
@@ -389,6 +401,11 @@ module.exports = async function eventHttpSql(postgres) {
     assert.equal(sends, afterLostSends + 1);
 
     const id = randomUUID();
+    const category = (
+      await inspect.query(
+        "SELECT id FROM public.tb_categories WHERE movement_type='INCOME' AND level='MICRO' AND name='Intereses' AND is_active",
+      )
+    ).rows[0].id;
     proposal = (
       await inspect.query(
         "INSERT INTO public.tb_pending_proposals(id,household_id,conversation_key,actor_member_id,source,operation_type,payload,status) VALUES($1,$2,$3,$4,'WHATSAPP','CREATE_INCOME',$5,'AWAITING_CONFIRMATION') RETURNING to_jsonb(tb_pending_proposals) AS row",
@@ -397,16 +414,43 @@ module.exports = async function eventHttpSql(postgres) {
           hh,
           `whatsapp:${emitter}:${sender}`,
           user,
-          JSON.stringify({ actorMemberId: user, source: "WHATSAPP" }),
+          JSON.stringify({
+            actorMemberId: user,
+            source: "WHATSAPP",
+            income: {
+              memberId: user,
+              amount: 42,
+              incomeDate: "2026-10-29",
+              description: "HTTP SQL fixture",
+              categoryId: category,
+            },
+          }),
         ],
       )
     ).rows[0].row;
+    const repository = load(
+      path.join(root, "modules/agent/pending-proposal.repository.ts"),
+    );
+    const conversation = `whatsapp:${emitter}:${sender}`;
+    assert.equal(await repository.findWhatsAppProposalOperation(id, hh, conversation, user), "CREATE_INCOME");
+    assert.equal(await repository.findWhatsAppProposalOperation(id, randomUUID(), conversation, user), null);
+    assert.equal(await repository.findWhatsAppProposalOperation(id, hh, "whatsapp:other:conversation", user), null);
+    assert.equal(await repository.findWhatsAppProposalOperation(id, hh, conversation, randomUUID()), null);
+    await inspect.query("UPDATE public.tb_pending_proposals SET source='WEB' WHERE id=$1", [id]);
+    assert.equal(await repository.findWhatsAppProposalOperation(id, hh, conversation, user), null);
+    await inspect.query("UPDATE public.tb_pending_proposals SET source='WHATSAPP' WHERE id=$1", [id]);
     mode = "confirm";
-    dropRpc = "fn_confirm_whatsapp_income_event";
-    assert.equal((await post("http-financial-commit-lost", "sí")).status, 200);
-    const financial = await eventReceipt("http-financial-commit-lost");
+    const confirmationEvent = "http-verified-income-dispatch";
+    assert.equal((await post(confirmationEvent, "sí")).status, 200);
+    const financial = await eventReceipt(confirmationEvent);
     assert.equal(financial.business_result.status, "CREATED");
     assert.equal(financial.delivery_state, "ACCEPTED");
+    const confirmedProposal = await inspect.query(
+      "SELECT status, income_id FROM public.tb_pending_proposals WHERE id=$1",
+      [id],
+    );
+    assert.equal(confirmedProposal.rows[0].status, "COMPLETED");
+    assert.ok(confirmedProposal.rows[0].income_id);
     assert.equal(
       (
         await inspect.query(
@@ -417,8 +461,85 @@ module.exports = async function eventHttpSql(postgres) {
       1,
     );
     const afterFinancial = { agentCalls, sends };
-    assert.equal((await post("http-financial-commit-lost", "sí")).status, 200);
+    assert.equal((await post(confirmationEvent, "sí")).status, 200);
     assert.deepEqual({ agentCalls, sends }, afterFinancial);
+
+    {
+      const id = randomUUID();
+      proposal = (
+        await inspect.query(
+          "INSERT INTO public.tb_pending_proposals(id,household_id,conversation_key,actor_member_id,source,operation_type,payload,status) VALUES($1,$2,$3,$4,'WHATSAPP','CREATE_INCOME',$5,'AWAITING_CONFIRMATION') RETURNING to_jsonb(tb_pending_proposals) AS row",
+          [
+            id,
+            hh,
+            `whatsapp:${emitter}:${sender}`,
+            user,
+            JSON.stringify({ actorMemberId: user, source: "WHATSAPP" }),
+          ],
+        )
+      ).rows[0].row;
+      mode = "confirm-lost";
+      dropRpc = "fn_confirm_whatsapp_income_event";
+      assert.equal((await post("http-financial-commit-lost", "sí")).status, 200);
+      const financial = await eventReceipt("http-financial-commit-lost");
+      assert.equal(financial.business_result.status, "CREATED");
+      assert.equal(financial.delivery_state, "ACCEPTED");
+      assert.equal(
+        (
+          await inspect.query(
+            "SELECT count(*)::int AS n FROM public.tb_incomes WHERE created_by=$1",
+            [user],
+          )
+        ).rows[0].n,
+        2,
+      );
+      const afterFinancial = { agentCalls, sends };
+      assert.equal((await post("http-financial-commit-lost", "sí")).status, 200);
+      assert.deepEqual({ agentCalls, sends }, afterFinancial);
+    }
+
+    const expenseId = randomUUID();
+    const expenseCategory = (
+      await inspect.query(
+        "SELECT id FROM public.tb_categories WHERE movement_type='EXPENSE' AND level='MICRO' AND is_active ORDER BY id LIMIT 1",
+      )
+    ).rows[0].id;
+    proposal = (
+      await inspect.query(
+        `INSERT INTO public.tb_pending_proposals
+          (id,household_id,conversation_key,actor_member_id,source,operation_type,payload,status)
+          VALUES($1,$2,$3,$4,'WHATSAPP','CREATE_EXPENSE',$5,'AWAITING_CONFIRMATION')
+          RETURNING to_jsonb(tb_pending_proposals) AS row`,
+        [expenseId, hh, conversation, user, JSON.stringify({
+          actorMemberId: user,
+          source: "WHATSAPP",
+          expense: {
+            paidByMemberId: user,
+            totalAmount: 35,
+            expenseDate: "2026-10-29",
+            categoryId: expenseCategory,
+            splits: [{ householdMemberId: user, percentage: 100 }],
+            items: [],
+          },
+        })],
+      )
+    ).rows[0].row;
+    mode = "confirm";
+    dropRpc = null;
+    const expenseEvent = "http-verified-expense-dispatch";
+    assert.equal((await post(expenseEvent, "sí")).status, 200);
+    assert.equal((await eventReceipt(expenseEvent)).business_result.status, "CREATED");
+    const afterExpense = { agentCalls, sends };
+    assert.equal((await post(expenseEvent, "sí")).status, 200);
+    assert.deepEqual({ agentCalls, sends }, afterExpense);
+    const savedExpense = await inspect.query(
+      `SELECT p.status, count(e.id)::int AS expense_count
+         FROM public.tb_pending_proposals p
+         LEFT JOIN public.tb_expenses e ON e.id = p.expense_id
+        WHERE p.id = $1 GROUP BY p.status`,
+      [expenseId],
+    );
+    assert.deepEqual(savedExpense.rows, [{ status: "COMPLETED", expense_count: 1 }]);
 
     const rejectedProposalId = randomUUID();
     proposal = (
