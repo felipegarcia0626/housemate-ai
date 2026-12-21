@@ -244,7 +244,7 @@ Una selección válida se guarda por 30 días en la cookie HttpOnly
 misma ruta, también autenticado, limpia esa cookie.
 
 `GET /api/auth/households` devuelve los hogares con membership activa e indica
-`selected` cuando su identificador coincide con la cookie. El resolver usa la
+`selected` cuando su identificador coincide con la cookie. Cada hogar incluye además `memberId`, el identificador de la membresía activa del usuario autenticado, para seleccionar el pagador inicial del formulario. El resolver usa la
 selección solo si hay más de una membership activa y la cookie corresponde a
 una de ellas; con una sola membership usa esa directamente. Una cookie ausente,
 obsoleta o que no corresponda a una membership activa no satisface la selección
@@ -854,7 +854,15 @@ modificará.
 
 Cuando se ejecute mediante el agente, requerirá confirmación explícita. No se implementará soft delete, historial ni recuperación.
 
-No se expondrá `GET /api/incomes/{id}` durante el MVP.
+### 8.4 Consultar un ingreso colectivo
+
+`GET /api/incomes/{id}` consulta el movimiento vigente del hogar seleccionado
+y autorizado mediante la sesión. No admite parámetros de consulta. La
+respuesta 200 usa `{ data: Income }` con la proyección pública de las demás
+operaciones de ingresos y `Cache-Control: private, no-store`. Un UUID inválido
+recibe 422 y un parámetro de consulta recibe 400. Los ingresos inexistentes y
+los de otro hogar responden del mismo modo con 404 `NOT_FOUND`. Los errores de
+sesión y selección conservan los códigos del contexto autenticado.
 
 # 9. Categories
 
@@ -1476,3 +1484,63 @@ puede transferir ownership con `POST /api/auth/households/{householdId}/transfer
 Las operaciones preservan los estados `ACTIVE`, `LEFT` y `REMOVED`, requieren
 membership activa y devuelven errores sanitizados `401`, `403`, `400`, `409` o
 `500`.
+
+## Mis finanzas · contrato SQL para C2
+
+La migración `0069_personal_finance_read.sql` añade dos RPC de solo lectura. Invocarlas con el cliente Supabase de la sesión Web, bajo `authenticated`. El actor se deriva de Auth con correo confirmado y membresías ACTIVE. El hogar seleccionado para el CRUD colectivo es independiente.
+
+- `fn_personal_finance_summary(p_from date, p_to date, p_household_id uuid, p_category_id uuid, p_uncategorized boolean, p_search text, p_kind text, p_order text, p_limit integer, p_cursor jsonb) → jsonb`. Solo las fechas son obligatorias. Período inclusivo de hasta 366 días. Hogar y categoría exactos por UUID. Un filtro macro también incluye categorías con ese padre; un filtro micro coincide con el ID exacto. Se conservan categorías inactivas ya referenciadas. `p_uncategorized=true` es excluyente con un ID de categoría. Búsqueda literal por descripción, insensible a mayúsculas y limitada a 120 caracteres. Valores por defecto `expense`, `desc` y 25 filas, máximo 100. El orden usa fecha e ID en la misma dirección.
+- La respuesta contiene `income`, `expense`, `result`, `by_household`, `by_category`, `items` y `next_cursor`. Los desgloses contienen importes por tipo; las categorías incluyen la identidad y nombre del padre para agrupar en macro sin sumar dos veces. Todos los importes son decimales exactos en texto. Los agregados abarcan ambos tipos y el conjunto filtrado antes de paginar. El cursor SQL es un objeto ligado al actor, filtros y orden. C2 debe tratarlo como opaco y traducir los errores de formato al contrato público. Un hogar inaccesible produce el mismo conjunto vacío que uno inexistente.
+- `fn_personal_finance_detail(p_kind text, p_id uuid) → jsonb`. Proyecta los campos personales del movimiento, con total original, pagador y porcentaje derivado para gastos y titularidad propia para ingresos. Los campos exclusivos de gastos son nulos para ingresos. Un ID inexistente o sin atribución autorizada devuelve SQL NULL. Ambas RPC rechazan una sesión sin identidad confirmada con 42501 y argumentos semánticamente inválidos con 22023. PostgreSQL también puede emitir un error de conversión al interpretar un cursor mal formado. C2 debe sanitizar toda salida de error.
+- Las opciones de filtro no forman parte de esta respuesta SQL. C2 reutilizará las fuentes autorizadas ya existentes para hogares y taxonomía, y conservará los identificadores históricos proyectados por el historial. Antes de cerrar C2, verificar que su selector permita elegir categorías históricas incluso cuando una página no las contenga.
+
+La función interna `fn_personal_finance_rows` centraliza la atribución y se reserva al propietario. Las dos RPC públicas usan SECURITY DEFINER porque el acceso directo del rol autenticado no cubre la lectura necesaria. Fijan `search_path`, califican relaciones, validan membresía activa y cruzan la pertenencia del movimiento al mismo hogar. La migración debe ejecutarse con el rol propietario del esquema de HouseMate utilizado para las RPC financieras. No cambia privilegios de tablas ni RLS. El uso entre páginas refleja los datos vigentes en cada consulta; totales y página de cada respuesta comparten instantánea.
+
+## Mis finanzas · HTTP para C3
+
+`GET /api/personal-finances?from=2026-12-01&to=2026-12-31&kind=expense&order=desc&limit=25`
+
+Parámetros adicionales: `household=<uuid>`, `category=<uuid|uncategorized>`, `search=<texto>` y `cursor=<next_cursor>`. Se rechazan parámetros desconocidos, duplicados y rangos inválidos. Al cambiar período, filtros, tipo u orden, descartar el cursor. La API valida forma y ámbito del cursor con la sesión y PostgreSQL vuelve a validar su ámbito. Un cursor no concede acceso ni certifica la posición elegida en un listado autorizado. Tratarlo como opaco y mantenerlo fuera de enlaces compartidos.
+
+La respuesta conserva los nombres del DTO SQL, convierte el cursor de salida en un token base64url y agrega `options`. Fragmento sintético para el dashboard y los controles:
+
+~~~json
+{
+  "income": "3500000.00",
+  "expense": "600000.00",
+  "result": "2900000.00",
+  "by_household": [{"household_id":"69000000-0000-4000-8000-000000000023","household_name":"Amigos","kind":"expense","amount":"100000.00"}],
+  "by_category": [{"kind":"expense","category_id":"69000000-0000-4000-8000-000000000072","category_name":"Administración","parent_id":"69000000-0000-4000-8000-000000000071","parent_name":"Vivienda","category_level":"MICRO","amount":"100000.00"}],
+  "items": [{"kind":"expense","id":"69000000-0000-4000-8000-000000000043","household_id":"69000000-0000-4000-8000-000000000023","household_name":"Amigos","movement_date":"2026-12-10","description":"Administración","category_id":"69000000-0000-4000-8000-000000000072","category_name":"Administración","parent_id":"69000000-0000-4000-8000-000000000071","parent_name":"Vivienda","category_level":"MICRO","amount":"100000.00"}],
+  "next_cursor": null,
+  "options": {
+    "households": [{"id":"69000000-0000-4000-8000-000000000023","name":"Amigos"}],
+    "categories": [{"id":"69000000-0000-4000-8000-000000000072","name":"Administración","parent_id":"69000000-0000-4000-8000-000000000071","movement_type":"EXPENSE","level":"MICRO","is_active":false}],
+    "uncategorized": true
+  }
+}
+~~~
+
+Los arrays del ejemplo están abreviados. Los totales reales abarcan todos los movimientos filtrados. Agrupar categorías por ID y parent ID; los nombres son etiquetas. Mostrar «Sin categoría» cuando `options.uncategorized` sea true. Los importes son cadenas decimales; formatearlos sin perder precisión y validar el rango si un componente exige convertir a número.
+
+`GET /api/personal-finances/movements/expense/69000000-0000-4000-8000-000000000043` devuelve los campos del ítem más `original_amount: "400000.00"`, `participation: "25.00"`, `attributed_to: "Integrante"` y `payer: "Otro integrante"`. Para un ingreso propio, `amount` es su importe íntegro, `attributed_to` identifica la titularidad y los tres campos específicos de gasto son nulos.
+
+Errores sanitizados con forma `{"error":{"code":"..."}}`. 400 INVALID_INPUT, 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 NOT_FOUND para identificador válido inexistente o inaccesible, y 500 PERSISTENCE_ERROR. Todas las respuestas tienen Cache-Control private, no-store.
+
+### Implementación y verificación C2
+
+Se añadieron el módulo `modules/personal-finances/`, las dos rutas y su respuesta HTTP común en `app/api/personal-finances/`, la migración 0070 y `tests/personal-finances-http-functional.cjs`. 0070 proyecta los hogares activos, las categorías vigentes y las históricas referenciadas por movimientos propios, incluyendo el padre. El lector jerárquico anterior usa el cliente administrativo y excluye categorías inactivas. Esta extensión mantiene 0069 intacta y no otorga permisos de tabla. Las opciones se leen aparte de la consulta financiera y no dependen de su período, filtro o página. La respuesta financiera mantiene su instantánea única; una revocación concurrente puede reflejarse primero en una de las dos lecturas y cada RPC comprueba la membresía por separado.
+
+Las pruebas HTTP simuladas y el modo `--local-sql` pasaron. El segundo ejecuta Route → Service → Repository y dirige las RPC a PostgreSQL 17 del contenedor local sobre el fixture C1 en transacciones con ROLLBACK. Sustituye el transporte Supabase y la sesión por un adaptador local con claims controlados. La prueba acredita valores, opciones, paginación, aislamiento y revocación con SQL real. La autenticación mediante cookies y el transporte PostgREST quedan para la validación integrada. TypeScript y lint dirigido pasaron.
+El build de Next.js 16.5.1 pasó y registró ambas rutas como dinámicas. Resultado C2: PASS_PERSONAL_CONSOLIDATION_API_READY dentro del alcance local descrito.
+
+## C4.2.3 · Series agregadas de dashboard
+
+`GET /api/dashboard/summary?aggregate=1&from=YYYY-MM-DD&to=YYYY-MM-DD`
+usa el mismo contexto de household autenticado. Ambas fechas son obligatorias para esta modalidad. La RPC `fn_household_dashboard_aggregate(uuid,date,date)` revalida email confirmado y membresía activa, concede EXECUTE únicamente a authenticated y devuelve importes exactos como cadenas decimales. Contiene `income`, `expense`, `result`, `expense_count`, `by_day`, `by_category`, `member_income`, `members`, `total_assigned` y `expenses_without_distribution`. Cada punto diario contiene `day` (fecha financiera), `kind`, `amount` y `count`. Los importes de categoría conservan el reparto de ítems categorizados y el restante en la categoría del gasto. El contrato anterior sin aggregate continúa disponible para sus consumidores existentes.
+
+`GET /api/personal-finances` agrega `by_day` con el mismo formato, calculado sobre todo el conjunto filtrado antes de seleccionar tipo o cursor. Desde 0074, la fuente canónica personal omite las atribuciones de gasto de importe exactamente cero, incluidas las históricas. El detalle utiliza la misma fuente y devuelve 404 si deja de ser elegible. Las cantidades históricas y el gasto original permanecen almacenados.
+
+### Extensión C3.5 de POST /api/agent
+
+En contexto individual, `READ_RESULT.operation = GET_PERSONAL_FINANCES`; `data` contiene `income`, `expense`, `result` como decimal exacto textual, `income_count`, `expense_count`, `by_category`, `by_household` e `items` (hasta seis movimientos recientes con origen, fecha, descripción, categoría, monto propio e indicador histórico). La respuesta incluye `message` con perspectiva y resultados. Las respuestas de propuesta/confirmación personal pueden incluir `destinationHousehold` con el nombre del hogar controlado. No se modifica la forma de solicitud, el contrato de propuesta ni la autorización de las vistas compartidas.

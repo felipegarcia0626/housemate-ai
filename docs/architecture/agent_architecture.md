@@ -1079,3 +1079,7 @@ EJECUTAR
 PERSISTIR
 
 Esta separación permite que HouseMate AI aproveche las capacidades de IA sin convertir al LLM en una fuente de verdad ni delegar en él operaciones financieras críticas.
+
+### Perspectiva personal de Agent (C3.5)
+
+El contexto financiero controlado identifica el hogar individual mediante su asociación estructural. Las lecturas personales generan `GET_PERSONAL_FINANCES` y delegan en las RPC de 0075, con identidad derivada de la sesión Web o de una receipt WhatsApp VERIFIED y vigente. No se suministra un identificador de usuario desde el modelo. La fuente canónica incluye atribuciones activas e históricas elegibles, excluye cuotas de gasto cero y no limita los agregados por número de movimientos. El resultado económico es ingresos propios menos gastos atribuibles. El filtro de origen admite un nombre autorizado inequívoco; los resultados recientes se limitan a seis. Las escrituras conservan la propuesta de destino individual con pagador/titular actor y distribución del 100%; los hogares colectivos mantienen sus herramientas. La selección válida WhatsApp persiste, con hogar individual como valor inicial cuando no existe selección elegible. Esta selección es independiente de Web.
