@@ -35,6 +35,7 @@ export class ExpenseRepositoryError extends Error {
 }
 
 export interface ExpenseCreatePersistenceInput {
+  automaticAssignment?: boolean;
   householdId: string;
   // Retained for the separate proposal-confirmation consumer; the ordinary
   // Web CRUD RPC deliberately does not send either value to PostgreSQL.
@@ -509,7 +510,7 @@ export async function createExpense(
     "fn_create_web_expense",
     {
       p_household_id: input.householdId,
-      p_paid_by: input.paidByMemberId,
+      p_paid_by: input.automaticAssignment ? null : input.paidByMemberId,
       p_category_id: input.categoryId,
       p_receipt_id: input.receiptId,
       p_merchant: input.merchant,
@@ -523,7 +524,7 @@ export async function createExpense(
         totalAmount: item.totalAmount,
         categoryId: item.categoryId ?? null,
       })),
-      p_distributions: input.distributions,
+      p_distributions: input.automaticAssignment ? null : input.distributions,
     },
   );
 

@@ -149,6 +149,7 @@ export async function prepareExpenseCreation(
   );
   return {
     householdId: context.householdId,
+    automaticAssignment: input.automaticAssignment,
     createdBy: input.createdBy,
     paidByMemberId: input.paidByMemberId,
     categoryId: input.categoryId ?? null,

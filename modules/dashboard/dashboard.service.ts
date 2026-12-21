@@ -1,6 +1,8 @@
+import { householdDashboardAggregate } from "./dashboard-aggregate.contract";
 import { calculateDashboard } from "./dashboard-calculator";
 import {
   listDashboardExpenses,
+  readHouseholdDashboardAggregate,
   listDashboardIncomes,
   readPeriodFinancialSnapshot,
   readPeriodExpenseCategoryData,
@@ -94,4 +96,11 @@ export async function getPeriodFinancialCategoryData(
       "Financial category summary could not be loaded.",
     );
   }
+}
+
+export async function getHouseholdDashboardAggregate(context: DashboardServiceContext, filters: DashboardFilters) {
+  validateDashboardContext(context);
+  validateDashboardFilters(filters);
+  if (!filters.from || !filters.to) throw new DashboardDomainError("VALIDATION_ERROR", "An aggregate dashboard requires both dates.");
+  return householdDashboardAggregate.parse(await readHouseholdDashboardAggregate(context.householdId, filters.from, filters.to));
 }

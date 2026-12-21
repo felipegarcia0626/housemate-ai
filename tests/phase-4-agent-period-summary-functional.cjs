@@ -431,7 +431,7 @@ async function main() {
   const registeredTool = requests[0].tools.find((row) => row.name === "get_period_financial_summary");
   assert.equal(registeredTool.strict, true);
   assert.deepEqual(registeredTool.parameters.required, [
-    "from", "to", "categoryLevel", "categoryName",
+    "from", "to", "categoryLevel", "categoryName", "originName",
   ]);
   const call = await integrated.adapter.interpretExpenseMessage("Resumen");
   assert.equal(await integrated.adapter.explainPeriodFinancialSummary(call, result), "Los ingresos superaron a los gastos confirmados del período.");

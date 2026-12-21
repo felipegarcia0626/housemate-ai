@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { HierarchicalCategory } from "@/modules/categories/category.types";
 import type { BalanceResult } from "@/modules/expenses/balance.types";
+import { householdDashboardAggregate, dashboardDay, type DashboardDay, type HouseholdDashboardAggregate } from "@/modules/dashboard/dashboard-aggregate.contract";
 import type { DashboardResult } from "@/modules/dashboard/dashboard.types";
 import {
   buildDashboardActivity,
@@ -11,7 +12,7 @@ import {
   buildDashboardMonthComparisonRanges,
   buildDashboardPriorYearComparisonRanges,
   buildDashboardFinancialComposition,
-  buildDashboardMemberExpenseDistribution,
+  type DashboardMemberExpenseDistribution,
   getDashboardCategoryComparisonSlices,
   buildDashboardRangePreset,
   buildDashboardTrendSeries,
@@ -67,14 +68,112 @@ interface RecentIncome {
 
 interface FinancialDashboardProps {
   householdName?: string;
+  personal?: boolean;
   refreshVersion: number;
   members: readonly DashboardMember[];
   expenseCategories: readonly HierarchicalCategory[];
   balance: BalanceResult | null;
   balanceError?: string;
-  onOpenExpenses: (range: DashboardDateRange) => void;
-  onOpenIncomes: (range: DashboardDateRange) => void;
+  onOpenExpenses: (range: DashboardDateRange, origin?: string) => void;
+  onOpenIncomes: (range: DashboardDateRange, origin?: string) => void;
   onOpenBalance: () => void;
+}
+
+type PersonalMovement = {
+  id: string; amount: string; movement_date: string; description: string | null;
+  category_id: string | null; category_name: string | null; parent_name: string | null;
+  household_name: string; historical?: boolean;
+};
+type PersonalReport = {
+  income: string; expense: string; result: string;
+  by_category: Array<{ kind: string; category_id: string | null; category_name: string | null; amount: string }>;
+  by_household?: Array<{ household_id: string; household_name: string; kind: string; amount: string }>;
+  by_week?: Array<{ kind: string; count: number }>;
+  by_day?: DashboardDay[];
+  options: { households: Array<{ id: string; name: string }> };
+  items: PersonalMovement[]; next_cursor: string | null;
+};
+
+function exactCents(value: string): bigint {
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(value)) throw new Error("Invalid monetary amount");
+  const [whole, decimals = ""] = value.replace(/^-/, "").split(".");
+  const cents = BigInt(whole) * BigInt(100) + BigInt(decimals.padEnd(2, "0"));
+  return value.startsWith("-") ? -cents : cents;
+}
+
+function presentPersonalMoney(value: string) {
+  const cents = exactCents(value);
+  const limit = BigInt(Number.MAX_SAFE_INTEGER);
+  if (cents > limit || cents < -limit) throw new Error("Amount exceeds dashboard range");
+  return Number(cents) / 100;
+}
+
+function validateDays(days: DashboardDay[], income: string, expense: string, expenseCount: number, range: DashboardDateRange) {
+  const totals = { income: BigInt(0), expense: BigInt(0) };
+  let count = 0;
+  const seen = new Set<string>();
+  for (const row of days) {
+    const key = row.kind + row.day;
+    if (seen.has(key) || row.day < range.from || row.day > range.to) throw new Error("Invalid aggregate day");
+    seen.add(key);
+    totals[row.kind] += exactCents(row.amount);
+    if (row.kind === "expense") count += row.count;
+  }
+  if (totals.income !== exactCents(income) || totals.expense !== exactCents(expense) || count !== expenseCount) {
+    throw new Error("Dashboard aggregates are inconsistent");
+  }
+  return days;
+}
+
+async function readPersonalReport(range: DashboardDateRange, household: string, signal: AbortSignal, kind = "expense") {
+  const params = new URLSearchParams({ ...range, kind, limit: "6" });
+  if (household) params.set("household", household);
+  const response = await fetch(`/api/personal-finances?${params}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error("Personal dashboard unavailable");
+  return await response.json() as PersonalReport;
+}
+
+function adaptPersonalSummary(report: PersonalReport): DashboardResult {
+  return {
+    totalIncome: presentPersonalMoney(report.income),
+    totalSpent: presentPersonalMoney(report.expense),
+    netAmount: presentPersonalMoney(report.result),
+    expenseCount: report.by_week?.filter((point) => point.kind === "expense").reduce((sum, point) => sum + point.count, 0) ?? 0,
+    memberIncome: [],
+    byCategory: report.by_category.filter((category) => category.kind === "expense").map((category) => ({
+      categoryId: category.category_id, categoryName: category.category_name, amount: presentPersonalMoney(category.amount),
+    })),
+  };
+}
+
+function adaptHouseholdSummary(report: HouseholdDashboardAggregate): DashboardResult {
+  return {
+    totalIncome: presentPersonalMoney(report.income),
+    totalSpent: presentPersonalMoney(report.expense),
+    netAmount: presentPersonalMoney(report.result),
+    expenseCount: report.expense_count,
+    memberIncome: report.member_income.map((row) => ({ memberId: row.member_id, amount: presentPersonalMoney(row.amount) })),
+    byCategory: report.by_category.map((row) => ({ categoryId: row.category_id, categoryName: row.category_name, amount: presentPersonalMoney(row.amount) })),
+  };
+}
+
+function adaptMemberDistribution(report: HouseholdDashboardAggregate, range: DashboardDateRange): DashboardMemberExpenseDistribution {
+  return {
+    range, expenseCount: report.expense_count, totalPaid: presentPersonalMoney(report.expense),
+    totalAssigned: presentPersonalMoney(report.total_assigned),
+    expensesWithoutDistribution: report.expenses_without_distribution,
+    members: report.members.map((row) => ({
+      memberId: row.member_id, memberName: row.member_name ?? "Pagador no identificado",
+      paidAmount: presentPersonalMoney(row.paid), assignedAmount: presentPersonalMoney(row.assigned),
+      paidExpenseCount: row.paid_count, assignedExpenseCount: row.assigned_count,
+    })).sort((a,b) => Math.max(b.paidAmount,b.assignedAmount) - Math.max(a.paidAmount,a.assignedAmount) || a.memberName.localeCompare(b.memberName,"es")),
+  };
+}
+
+async function readHouseholdReport(range: DashboardDateRange, signal: AbortSignal) {
+  return householdDashboardAggregate.parse(await fetchData<unknown>(
+    makeUrl("/api/dashboard/summary",range) + "&aggregate=1", signal,
+  ));
 }
 
 interface CollectionPagination {
@@ -95,6 +194,8 @@ interface DashboardRequestState {
   previousSummary: DashboardResult | null;
   summaryError: string;
   comparisonError: string;
+  days: DashboardDay[] | null;
+  memberDistribution: DashboardMemberExpenseDistribution | null;
   expenses: RecentExpense[] | null;
   incomes: RecentIncome[] | null;
   expenseActivityError: string;
@@ -294,7 +395,7 @@ async function fetchCollectionPage<T>(
     from: range.from,
     to: range.to,
     page: String(page),
-    pageSize: "100",
+    pageSize: "25",
   });
   const response = await fetch(`${path}?${query.toString()}`, {
     method: "GET",
@@ -318,61 +419,6 @@ async function fetchCollectionPage<T>(
     throw new Error("No fue posible cargar la lista completa del período.");
   }
   return payload;
-}
-
-async function fetchCompleteCollection<T>(
-  path: string,
-  range: DashboardDateRange,
-  sort: Record<string, string>,
-  isRow: (item: unknown) => item is T,
-  getId: (item: T) => string,
-  signal: AbortSignal,
-): Promise<T[]> {
-  const first = await fetchCollectionPage(path, range, 1, sort, isRow, signal);
-  const { total, totalPages, pageSize } = first.pagination;
-  const expectedPages = total === 0 ? 0 : Math.ceil(total / pageSize);
-  if (
-    first.pagination.page !== 1 ||
-    totalPages !== expectedPages ||
-    first.data.length !== Math.min(pageSize, total)
-  ) {
-    throw new Error("La paginación del período está incompleta.");
-  }
-
-  const allRows = [...first.data];
-  const ids = new Set(first.data.map(getId));
-  for (let page = 2; page <= totalPages; page += 1) {
-    const next = await fetchCollectionPage(
-      path,
-      range,
-      page,
-      sort,
-      isRow,
-      signal,
-    );
-    if (
-      next.pagination.page !== page ||
-      next.pagination.pageSize !== pageSize ||
-      next.pagination.total !== total ||
-      next.pagination.totalPages !== totalPages ||
-      next.data.length !== Math.min(pageSize, total - allRows.length)
-    ) {
-      throw new Error("La lista cambió durante la carga; vuelve a intentarlo.");
-    }
-    for (const row of next.data) {
-      const id = getId(row);
-      if (ids.has(id)) {
-        throw new Error("La paginación devolvió registros repetidos.");
-      }
-      ids.add(id);
-    }
-    allRows.push(...next.data);
-  }
-
-  if (allRows.length !== total) {
-    throw new Error("La lista completa del período no está disponible.");
-  }
-  return allRows;
 }
 
 function makeUrl(path: string, range: DashboardDateRange): string {
@@ -817,6 +863,7 @@ function DashboardExpenseBridgeChart({
 
 function FinancialDashboard({
   householdName,
+  personal = false,
   refreshVersion,
   members,
   expenseCategories,
@@ -826,6 +873,9 @@ function FinancialDashboard({
   onOpenIncomes,
   onOpenBalance,
 }: FinancialDashboardProps) {
+  const [personalOrigin, setPersonalOrigin] = useState("");
+  const [personalBreakdown, setPersonalBreakdown] = useState<PersonalReport["by_household"]>([]);
+  const [personalHomes, setPersonalHomes] = useState<PersonalReport["options"]["households"]>([]);
   const [initialRange] = useState<DashboardDateRange>(() =>
     buildDashboardRangePreset("last-12-months"),
   );
@@ -877,6 +927,8 @@ function FinancialDashboard({
         ranges.previous.from,
         ranges.previous.to,
         refreshVersion,
+        personalOrigin,
+        personal,
         retryVersion,
       ].join("|")
     : null;
@@ -886,6 +938,7 @@ function FinancialDashboard({
   const previousSummary = currentDashboardRequest?.previousSummary ?? null;
   const summaryError = currentDashboardRequest?.summaryError ?? "";
   const comparisonError = currentDashboardRequest?.comparisonError ?? "";
+  const days = currentDashboardRequest?.days ?? null;
   const expenses = currentDashboardRequest?.expenses ?? null;
   const incomes = currentDashboardRequest?.incomes ?? null;
   const expenseActivityError =
@@ -940,47 +993,48 @@ function FinancialDashboard({
     const controller = new AbortController();
     let active = true;
 
-    const requests = [
-      fetchData<unknown>(
-        makeUrl("/api/dashboard/summary", ranges.current),
-        controller.signal,
-      ),
-      fetchData<unknown>(
-        makeUrl("/api/dashboard/summary", ranges.previous),
-        controller.signal,
-      ),
-      fetchCompleteCollection(
-        "/api/expenses",
-        ranges.current,
-        { sort: "date", sortDirection: "desc" },
-        isRecentExpense,
-        (expense: RecentExpense) => expense.id,
-        controller.signal,
-      ),
-      fetchCompleteCollection(
-        "/api/incomes",
-        ranges.current,
-        { sortBy: "incomeDate", sortOrder: "desc" },
-        isRecentIncome,
-        (income: RecentIncome) => income.id,
-        controller.signal,
-      ),
+    const currentPersonal = personal
+      ? readPersonalReport(ranges.current, personalOrigin, controller.signal)
+      : null;
+    const requests = currentPersonal ? [
+      currentPersonal.then((report) => {
+        if (active) { setPersonalHomes(report.options.households); setPersonalBreakdown(report.by_household); }
+        return {
+          summary: adaptPersonalSummary(report),
+          days: validateDays(dashboardDay.array().parse(report.by_day), report.income, report.expense, adaptPersonalSummary(report).expenseCount, ranges.current),
+          memberDistribution: null,
+        };
+      }),
+      readPersonalReport(ranges.previous, personalOrigin, controller.signal).then(adaptPersonalSummary),
+      currentPersonal.then((report) => report.items.map((row): RecentExpense => ({
+        id: row.id, merchant: null, description: row.description,
+        expenseDate: row.movement_date, totalAmount: presentPersonalMoney(row.amount),
+        category: row.category_id ? { id: row.category_id, name: row.category_name ?? "", parentName: row.parent_name } : null,
+      }))),
+      readPersonalReport(ranges.current, personalOrigin, controller.signal, "income").then((report) => report.items.map((row): RecentIncome => ({
+        id: row.id, memberId: "", description: row.description ?? "",
+        amount: presentPersonalMoney(row.amount), incomeDate: row.movement_date,
+      }))),
+    ] as const : [
+      readHouseholdReport(ranges.current, controller.signal).then((report) => ({
+        summary: adaptHouseholdSummary(report), days: validateDays(report.by_day, report.income, report.expense, report.expense_count, ranges.current),
+        memberDistribution: adaptMemberDistribution(report, ranges.current),
+      })),
+      readHouseholdReport(ranges.previous, controller.signal).then(adaptHouseholdSummary),
+      fetchCollectionPage("/api/expenses", ranges.current, 1,
+        { sort: "date", sortDirection: "desc" }, isRecentExpense, controller.signal).then((page) => page.data.slice(0,6)),
+      fetchCollectionPage("/api/incomes", ranges.current, 1,
+        { sortBy: "incomeDate", sortOrder: "desc" }, isRecentIncome, controller.signal).then((page) => page.data.slice(0,6)),
     ] as const;
 
     void Promise.allSettled(requests).then((results) => {
       if (!active) return;
-      const [currentResult, previousResult, expensesResult, incomesResult] =
-        results;
-      const currentSummary =
-        currentResult.status === "fulfilled" &&
-        isDashboardResult(currentResult.value)
-          ? currentResult.value
-          : null;
+      const [currentResult, previousResult, expensesResult, incomesResult] = results;
+      const aggregate = currentResult.status === "fulfilled" ? currentResult.value : null;
+      const currentSummary = aggregate?.summary ?? null;
       const priorSummary =
-        previousResult.status === "fulfilled" &&
-        isDashboardResult(previousResult.value)
-          ? previousResult.value
-          : null;
+        previousResult.status === "fulfilled" && isDashboardResult(previousResult.value)
+          ? previousResult.value : null;
       const currentExpenses =
         expensesResult.status === "fulfilled" &&
         isRecentExpenses(expensesResult.value)
@@ -995,6 +1049,8 @@ function FinancialDashboard({
       setDashboardRequest({
         key: requestKey,
         summary: currentSummary,
+        days: aggregate?.days ?? null,
+        memberDistribution: aggregate?.memberDistribution ?? null,
         previousSummary: priorSummary,
         summaryError: currentSummary
           ? ""
@@ -1017,7 +1073,7 @@ function FinancialDashboard({
       active = false;
       controller.abort();
     };
-  }, [ranges, requestKey]);
+  }, [ranges, requestKey, personal, personalOrigin]);
 
   const memberNames = useMemo(
     () => new Map(members.map((member) => [member.id, member.displayName])),
@@ -1167,24 +1223,13 @@ function FinancialDashboard({
       ),
     [summary],
   );
-  const trendSeries =
-    activeRange &&
-    selectedGranularityAvailable &&
-    expenses !== null &&
-    incomes !== null
-      ? buildDashboardTrendSeries(
-          expenses.map((expense) => ({
-            date: expense.expenseDate,
-            amount: expense.totalAmount,
-          })),
-          incomes.map((income) => ({
-            date: income.incomeDate,
-            amount: income.amount,
-          })),
-          activeRange,
-          trendGranularity,
-        )
-      : null;
+  const trendSeries = activeRange && selectedGranularityAvailable && days !== null
+    ? buildDashboardTrendSeries(
+        days.filter((row) => row.kind === "expense").map((row) => ({ date: row.day, amount: presentPersonalMoney(row.amount), count: row.count })),
+        days.filter((row) => row.kind === "income").map((row) => ({ date: row.day, amount: presentPersonalMoney(row.amount), count: row.count })),
+        activeRange, trendGranularity,
+      )
+    : null;
   const monthsWithExpenses =
     trendSeries?.granularity === "month"
       ? trendSeries.points.filter((point) => point.expenseCount > 0)
@@ -1199,22 +1244,7 @@ function FinancialDashboard({
   const trendExtremes = trendSeries
     ? getDashboardTrendExtremes(trendSeries)
     : null;
-  const memberExpenseDistribution = useMemo(
-    () =>
-      activeRange && expenses !== null
-        ? buildDashboardMemberExpenseDistribution(
-            expenses.map((expense) => ({
-              id: expense.id,
-              expenseDate: expense.expenseDate,
-              totalAmount: expense.totalAmount,
-              paidBy: expense.paidBy ?? null,
-              distributions: expense.distributions ?? [],
-            })),
-            activeRange,
-          )
-        : null,
-    [activeRange, expenses],
-  );
+  const memberExpenseDistribution = currentDashboardRequest?.memberDistribution ?? null;
   const memberExpenseScale = Math.max(
     0,
     ...(memberExpenseDistribution?.members.flatMap((member) => [
@@ -1223,18 +1253,12 @@ function FinancialDashboard({
     ]) ?? []),
   );
   const weekdayDistribution = useMemo(
-    () =>
-      activeRange && expenses !== null
-        ? buildDashboardWeekdayDistribution(
-            expenses.map((expense) => ({
-              id: expense.id,
-              expenseDate: expense.expenseDate,
-              totalAmount: expense.totalAmount,
-            })),
-            activeRange,
-          )
-        : null,
-    [activeRange, expenses],
+    () => activeRange && days !== null
+      ? buildDashboardWeekdayDistribution(days.filter((row) => row.kind === "expense").map((row) => ({
+          id: row.day, expenseDate: row.day, totalAmount: presentPersonalMoney(row.amount), count: row.count,
+        })), activeRange)
+      : null,
+    [activeRange, days],
   );
   const weekdayAmountMaximum = Math.max(
     0,
@@ -1277,10 +1301,10 @@ function FinancialDashboard({
         : draftValidation.message
       : "");
   return (
-    <section className="financial-dashboard" aria-labelledby="dashboard-title">
+    <section className={personal ? "financial-dashboard personal-dashboard" : "financial-dashboard"} aria-labelledby="dashboard-title">
       <header className="financial-dashboard-header">
         <div>
-          <p className="section-kicker">PANORAMA DEL HOGAR</p>
+          <p className="section-kicker">{personal ? "PANORAMA PERSONAL" : "PANORAMA DEL HOGAR"}</p>
           <h2 id="dashboard-title">
             {householdName
               ? `Finanzas de ${householdName}`
@@ -1288,6 +1312,11 @@ function FinancialDashboard({
           </h2>
         </div>
         <div className="dashboard-range-controls">
+          {personal && <label className="dashboard-period-control"><span>Hogar de origen</span>
+            <select value={personalOrigin} onChange={(event) => setPersonalOrigin(event.target.value)}>
+              <option value="">Todos los hogares</option>
+              {personalHomes.map((home) => <option key={home.id} value={home.id}>{home.name}</option>)}
+            </select></label>}
           <label className="dashboard-period-control">
             <span>Atajo de período</span>
             <select
@@ -1341,7 +1370,6 @@ function FinancialDashboard({
           </button>
         </div>
       </header>
-
       <div className="dashboard-range-status-row">
         <p
           id="dashboard-range-status"
@@ -1424,10 +1452,10 @@ function FinancialDashboard({
                 aria-label="Indicadores principales del período"
               >
                 <article className="dashboard-executive-net">
-                  <span>Neto del período</span>
+                  <span>{personal ? "Resultado económico personal" : "Neto del período"}</span>
                   <strong>{signedMoney(summary.netAmount)}</strong>
                   <small>
-                    Ingresos − gastos; no es el balance entre miembros.
+                    {personal ? "Ingresos propios menos cuotas económicas propias." : "Ingresos − gastos; no es el balance entre miembros."}
                   </small>
                 </article>
                 <article>
@@ -1557,12 +1585,11 @@ function FinancialDashboard({
                   </div>
                   {activityLoading ? (
                     <p className="dashboard-empty-note" role="status">
-                      Cargando todas las páginas de movimientos del rango…
+                      Cargando series agregadas del rango…
                     </p>
-                  ) : expenseActivityError || incomeActivityError ? (
+                  ) : days === null ? (
                     <div className="dashboard-inline-error" role="status">
-                      No se muestra una tendencia parcial porque faltan
-                      registros del rango.
+                      No fue posible cargar la serie del período.
                       {expenseActivityError && <p>{expenseActivityError}</p>}
                       {incomeActivityError && <p>{incomeActivityError}</p>}
                       <button
@@ -1570,7 +1597,7 @@ function FinancialDashboard({
                         type="button"
                         onClick={() => setRetryVersion((value) => value + 1)}
                       >
-                        Reintentar carga completa{" "}
+                        Reintentar consulta{" "}
                         <span aria-hidden="true">→</span>
                       </button>
                     </div>
@@ -1624,16 +1651,6 @@ function FinancialDashboard({
                             </p>
                           </div>
                         )}
-                      {(trendSeries.totalIncome !== summary.totalIncome ||
-                        trendSeries.totalExpenses !== summary.totalSpent ||
-                        trendSeries.expenseCount !== summary.expenseCount) && (
-                        <p className="dashboard-data-note" role="status">
-                          La lista de movimientos y el resumen se solicitaron
-                          por separado y difieren en importes o cantidad de
-                          gastos. El gráfico conserva solo los registros
-                          cargados; actualiza para volver a consultar ambos.
-                        </p>
-                      )}
                       {(trendSeries.incomeCount === 0 ||
                         trendSeries.expenseCount === 0) && (
                         <p className="dashboard-data-note">
@@ -1863,13 +1880,13 @@ function FinancialDashboard({
                   <button
                     className="dashboard-text-action"
                     type="button"
-                    onClick={() => onOpenExpenses(currentRange)}
+                    onClick={() => onOpenExpenses(currentRange, personal ? personalOrigin : undefined)}
                   >
                     Ver gastos del rango <span aria-hidden="true">→</span>
                   </button>
                 </article>
                 {memberExpenseDistribution?.members.length !== 1 && (
-                  <article className="dashboard-panel dashboard-payer-panel">
+                  <article className="dashboard-collective-only dashboard-panel dashboard-payer-panel">
                     <div className="dashboard-panel-heading">
                       <div>
                         <p className="dashboard-panel-eyebrow">
@@ -1893,7 +1910,7 @@ function FinancialDashboard({
                       <p className="dashboard-empty-note" role="status">
                         Cargando registros completos…
                       </p>
-                    ) : expenseActivityError ? (
+                    ) : days === null ? (
                       <p className="dashboard-inline-error" role="status">
                         No se muestra una distribución parcial:{" "}
                         {expenseActivityError}
@@ -2416,9 +2433,9 @@ function FinancialDashboard({
                       <p className="dashboard-empty-note" role="status">
                         Cargando gastos completos del rango…
                       </p>
-                    ) : expenseActivityError ? (
+                    ) : days === null ? (
                       <p className="dashboard-inline-error" role="status">
-                        No se muestra un patrón parcial: {expenseActivityError}
+                        No fue posible cargar la actividad agregada.
                       </p>
                     ) : !weekdayDistribution ? (
                       <div className="dashboard-empty-note">
@@ -2584,7 +2601,7 @@ function FinancialDashboard({
                   <h3>Movimientos por período</h3>
                   {activityLoading ? (
                     <p role="status">Cargando movimientos completos…</p>
-                  ) : expenseActivityError || incomeActivityError ? (
+                  ) : days === null ? (
                     <p role="status">
                       No se muestra un desglose parcial: faltan registros del
                       rango.
@@ -2721,11 +2738,11 @@ function FinancialDashboard({
                     </div>
                   )}
                 </article>
-                <article className="dashboard-panel dashboard-analytic-table-panel">
+                <article className="dashboard-collective-only dashboard-panel dashboard-analytic-table-panel">
                   <h3>Pago y parte asignada</h3>
                   {activityLoading ? (
                     <p role="status">Cargando gastos completos…</p>
-                  ) : expenseActivityError ? (
+                  ) : days === null ? (
                     <p role="status">No se muestra una distribución parcial.</p>
                   ) : !memberExpenseDistribution ||
                     memberExpenseDistribution.expenseCount === 0 ? (
@@ -2766,7 +2783,7 @@ function FinancialDashboard({
                   <h3>Actividad semanal</h3>
                   {activityLoading ? (
                     <p role="status">Cargando gastos completos…</p>
-                  ) : expenseActivityError ? (
+                  ) : days === null ? (
                     <p role="status">No se muestra actividad parcial.</p>
                   ) : !weekdayDistribution ? (
                     <p>Actividad no disponible.</p>
@@ -3014,7 +3031,7 @@ function FinancialDashboard({
                         <p role="status">
                           Esperando la carga completa de movimientos.
                         </p>
-                      ) : expenseActivityError || incomeActivityError ? (
+                      ) : days === null ? (
                         <p role="status">
                           Lectura no disponible: faltan registros del rango y no
                           se infiere un mínimo a partir de datos parciales.
@@ -3130,14 +3147,14 @@ function FinancialDashboard({
                   <button
                     className="dashboard-text-action"
                     type="button"
-                    onClick={() => onOpenExpenses(currentRange)}
+                    onClick={() => onOpenExpenses(currentRange, personal ? personalOrigin : undefined)}
                   >
                     Explorar gastos del período{" "}
                     <span aria-hidden="true">→</span>
                   </button>
                 </article>
 
-                <article className="dashboard-panel dashboard-member-income-panel">
+                <article className="dashboard-collective-only dashboard-panel dashboard-member-income-panel">
                   <div className="dashboard-panel-heading">
                     <div>
                       <p className="dashboard-panel-eyebrow">
@@ -3196,7 +3213,7 @@ function FinancialDashboard({
                   <button
                     className="dashboard-text-action"
                     type="button"
-                    onClick={() => onOpenIncomes(currentRange)}
+                    onClick={() => onOpenIncomes(currentRange, personal ? personalOrigin : undefined)}
                   >
                     Explorar ingresos del período{" "}
                     <span aria-hidden="true">→</span>
@@ -3210,7 +3227,7 @@ function FinancialDashboard({
 
       {activeRange && viewMode === "analytic" && (
         <div className="dashboard-grid dashboard-grid-bottom">
-          <article className="dashboard-panel dashboard-balance-panel">
+          <article className="dashboard-collective-only dashboard-panel dashboard-balance-panel">
             <div className="dashboard-panel-heading">
               <div>
                 <p className="dashboard-panel-eyebrow">ECONOMÍA COMPARTIDA</p>
@@ -3332,8 +3349,8 @@ function FinancialDashboard({
                     type="button"
                     onClick={() =>
                       item.kind === "expense"
-                        ? onOpenExpenses(currentRange)
-                        : onOpenIncomes(currentRange)
+                        ? onOpenExpenses(currentRange, personal ? personalOrigin : undefined)
+                        : onOpenIncomes(currentRange, personal ? personalOrigin : undefined)
                     }
                     aria-label={`${item.kind === "expense" ? "Abrir gastos" : "Abrir ingresos"}: ${item.title}, ${money(item.amount)}, ${displayDate(item.date)}`}
                   >
@@ -3363,14 +3380,14 @@ function FinancialDashboard({
               <button
                 className="dashboard-text-action"
                 type="button"
-                onClick={() => onOpenExpenses(currentRange)}
+                onClick={() => onOpenExpenses(currentRange, personal ? personalOrigin : undefined)}
               >
                 Ver gastos <span aria-hidden="true">→</span>
               </button>
               <button
                 className="dashboard-text-action"
                 type="button"
-                onClick={() => onOpenIncomes(currentRange)}
+                onClick={() => onOpenIncomes(currentRange, personal ? personalOrigin : undefined)}
               >
                 Ver ingresos <span aria-hidden="true">→</span>
               </button>
@@ -3378,6 +3395,13 @@ function FinancialDashboard({
           </article>
         </div>
       )}
+      {personal && summary && personalBreakdown?.length ? <article className="dashboard-panel">
+        <h3>Por hogar de origen</h3>
+        <ul>{personalBreakdown.map((row) => <li key={row.household_id + ":" + row.kind}>
+          {row.household_name} · {row.kind === "expense" ? "Gastos" : "Ingresos"} · {money(presentPersonalMoney(row.amount))}
+        </li>)}</ul>
+      </article> : null}
+
     </section>
   );
 }

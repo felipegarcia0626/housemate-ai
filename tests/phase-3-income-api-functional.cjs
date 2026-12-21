@@ -898,7 +898,21 @@ async function main() {
         [authTypesModule, fakeAuthTypes],
       ]),
     )(updateRouteModule);
-    assert.deepEqual(Object.keys(updateRoute).sort(), ["DELETE", "PATCH"]);
+    assert.deepEqual(Object.keys(updateRoute).sort(), ["DELETE", "GET", "PATCH"]);
+    const readIncome = (id) => updateRoute.GET(
+      new Request(`http://localhost/api/incomes/${id}`),
+      { params: Promise.resolve({ id }) },
+    );
+    const detail = await readIncome(incomeFirst);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.headers.get("cache-control"), "private, no-store");
+    assert.equal((await readJson(detail)).data.id, incomeFirst);
+    const foreignDetail = await readIncome(incomeOtherHousehold);
+    const missingDetail = await readIncome("42000000-0000-4000-8000-000000000099");
+    assert.equal(foreignDetail.status, 404);
+    assert.equal(missingDetail.status, 404);
+    assert.deepEqual(await readJson(foreignDetail), await readJson(missingDetail));
+    console.log("PASS Income GET scopes details and returns uniform not found");
     for(const error of [
       {code:"42501",details:"HOUSEMATE_FINANCIAL_ELIGIBILITY_V1"},
       {code:"42501",message:"permission denied"}

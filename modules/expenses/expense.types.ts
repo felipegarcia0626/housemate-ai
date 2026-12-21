@@ -127,6 +127,7 @@ export interface ExpenseCreateSplitInput {
 }
 
 export interface ExpenseCreateInput {
+  automaticAssignment?: boolean;
   createdBy: string;
   paidByMemberId: string;
   categoryId?: string | null;

@@ -1,3 +1,4 @@
+import { createSupabaseAuthServerClient } from "@/infrastructure/auth/supabase-server.client";
 import { getSupabaseAdminClient } from "@/infrastructure/database/client";
 
 import type {
@@ -485,4 +486,13 @@ export async function listDashboardExpenses(
       })),
     }),
   );
+}
+
+export async function readHouseholdDashboardAggregate(householdId: string, from: string, to: string) {
+  const client = await createSupabaseAuthServerClient();
+  const { data, error } = await client.rpc("fn_household_dashboard_aggregate", {
+    p_household_id: householdId, p_from: from, p_to: to,
+  });
+  if (error) throw new DashboardRepositoryError(error);
+  return data;
 }

@@ -116,6 +116,14 @@ function validateProposalShape(input: ExpenseProposalInput): void {
   }
 }
 
+function validatePersonalExpense(context: AgentContext, input: ExpenseProposalInput): void {
+  if (context.personal && (input.paidByMemberId !== context.actorMemberId ||
+      input.splits.length !== 1 || input.splits[0].householdMemberId !== context.actorMemberId ||
+      input.splits[0].percentage !== 100)) {
+    throw new AgentDomainError("VALIDATION_ERROR", "Personal expenses require the individual member as payer and sole beneficiary.");
+  }
+}
+
 async function requireActiveMicroCategory(
   categoryId: string | null | undefined,
   movementType: CategoryMovementType,
@@ -221,6 +229,7 @@ export async function prepareWebPendingProposalSnapshot(
   }
 
   if ("expense" in payload) {
+    validatePersonalExpense(context, payload.expense);
     return {
       operationType: "CREATE_EXPENSE",
       persistence: await prepareExpenseCreation(
@@ -253,6 +262,7 @@ export async function createExpenseProposal(
   await assertWhatsAppExecutionCurrent(context);
   validateContext(context);
   validateProposalShape(input);
+  validatePersonalExpense(context, input);
   await requireActiveMicroCategory(input.categoryId, "EXPENSE");
 
   const payload: PendingExpenseProposalPayload = {
@@ -297,6 +307,9 @@ export async function createIncomeProposal(
 ): Promise<PendingProposalCreationResult> {
   await assertWhatsAppExecutionCurrent(context);
   validateContext(context);
+  if (context.personal && input.memberId !== context.actorMemberId) {
+    throw new AgentDomainError("VALIDATION_ERROR", "Personal income requires the individual member.");
+  }
   await requireActiveMicroCategory(input.categoryId, "INCOME");
   const payload: PendingIncomeProposalPayload = {
     actorMemberId: context.actorMemberId,

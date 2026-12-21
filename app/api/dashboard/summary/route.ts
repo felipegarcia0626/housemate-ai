@@ -1,4 +1,4 @@
-import { getDashboard } from "@/modules/dashboard/dashboard.service";
+import { getDashboard, getHouseholdDashboardAggregate } from "@/modules/dashboard/dashboard.service";
 import { resolveAuthenticatedContext } from "@/modules/context/authenticated-context.service";
 import { AuthenticatedContextError } from "@/modules/context/authenticated-context.types";
 import {
@@ -6,7 +6,7 @@ import {
   type DashboardFilters,
 } from "@/modules/dashboard/dashboard.types";
 
-const ALLOWED_QUERY_PARAMETERS = new Set(["from", "to"]);
+const ALLOWED_QUERY_PARAMETERS = new Set(["from", "to", "aggregate"]);
 
 function errorResponse(
   status: 401 | 403 | 409 | 422 | 500,
@@ -87,13 +87,14 @@ function buildFilters(searchParams: URLSearchParams): DashboardFilters {
 
 export async function GET(request: Request): Promise<Response> {
   const searchParams = new URL(request.url).searchParams;
-  if (hasUnsupportedOrRepeatedParameters(searchParams)) {
+  if (hasUnsupportedOrRepeatedParameters(searchParams) || (searchParams.has("aggregate") && searchParams.get("aggregate") !== "1")) {
     return invalidRequest();
   }
 
   try {
     const context = await resolveAuthenticatedContext();
-    const result = await getDashboard(
+    const read = searchParams.has("aggregate") ? getHouseholdDashboardAggregate : getDashboard;
+    const result = await read(
       { householdId: context.householdId },
       buildFilters(searchParams),
     );

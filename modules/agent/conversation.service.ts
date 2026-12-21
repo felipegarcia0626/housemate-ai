@@ -11,6 +11,7 @@ import { normalizeAgentAmount } from "./agent-amount";
 import { getExpensesTool } from "./tools/get-expenses.tool";
 import { getIncomesTool } from "./tools/get-incomes.tool";
 import { getBalanceTool } from "./tools/get-balance.tool";
+import { getPersonalFinancesTool } from "./tools/get-personal-finances.tool";
 import { getCategoriesTool as getCategoriesToolFromTool } from "./tools/get-categories.tool";
 import { getSharingRulesTool } from "./tools/get-sharing-rules.tool";
 import {
@@ -80,6 +81,7 @@ import {
 
 type Interpreter = (
   message: string,
+  personal?: boolean,
 ) => Promise<
   ExpenseInterpretation | CorrectionInterpretation | PeriodFinancialToolCall | PeriodExpenseCategoryToolCall
 >;
@@ -383,6 +385,12 @@ function applyExplicitPeriodCategoryFilter(argumentsValue: unknown, message: str
     return argumentsValue;
   }
   return { ...argumentsValue, ...categoryFilter };
+}
+
+function withoutPersonalOrigin(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const { originName, ...args } = value as Record<string, unknown>;
+  return originName == null ? args : value;
 }
 
 function periodCategoryDetailLines(summary: PeriodExpenseCategorySummary): string[] {
@@ -1446,6 +1454,9 @@ async function applyPendingProposalCorrection(
         return correctionClarification(
           "No encontré un integrante único para esa corrección.",
         );
+      }
+      if (context.personal && payerId !== context.actorMemberId) {
+        return correctionClarification("En Mis finanzas el pagador debe ser el titular del hogar individual.");
       }
       expense.paidByMemberId = payerId;
     } else {
@@ -2728,7 +2739,7 @@ export async function processAgentMessage(
     const activePendingProposal = await getPendingProposalForMessage();
     if (activePendingProposal) {
       try {
-        interpretation = await interpreter(message);
+        interpretation = await interpreter(message, context.personal === true);
       } catch (error) {
         if (error instanceof AgentDomainError) throw error;
         return {
@@ -3095,7 +3106,7 @@ export async function processAgentMessage(
   if (!interpretation) {
     try {
       await assertAgentExecutionCurrent(context);
-      interpretation = await interpreter(message);
+      interpretation = await interpreter(message, context.personal === true);
     } catch (error) {
       if (error instanceof AgentDomainError) throw error;
       return {
@@ -3108,11 +3119,57 @@ export async function processAgentMessage(
 
   await assertAgentExecutionCurrent(context);
 
+  if ("targetHouseholdName" in interpretation && interpretation.targetHouseholdName &&
+      context.householdName && normalizeMemberName(interpretation.targetHouseholdName) !== normalizeMemberName(context.householdName)) {
+    return clarification([], "Selecciona o cambia al hogar de destino antes de registrar el movimiento.");
+  }
+
+  if (context.personal) {
+    const byHousehold = /(?:por|entre)\s+(?:hogares?|households?)/i.test(input.message);
+    const comparePrevious = /compar|per[ií]odo anterior/i.test(input.message);
+    const categoryRanking = /por\s+(?:macro|micro)?\s*categor[ií]as?/i.test(input.message);
+    if (interpretation.kind === "GET_BALANCE") {
+      const filters = interpretation.filters ?? {};
+      if (filters.memberId) return clarification([], "Mis finanzas muestra exclusivamente tus propias atribuciones.");
+      return getPersonalFinancesTool(context, {
+        from: filters.from, to: filters.to, originName: filters.originName,
+        categoryId: filters.categoryId, categoryName: filters.categoryName,
+        search: filters.search, minAmount: filters.minAmount, maxAmount: filters.maxAmount,
+      }, { byHousehold, comparePrevious });
+    }
+    if (interpretation.kind === "GET_EXPENSES" || interpretation.kind === "GET_INCOMES") {
+      const filters = interpretation.filters;
+      if (filters.memberId) return clarification([], "Mis finanzas muestra exclusivamente tus propias atribuciones.");
+      const expense = interpretation.kind === "GET_EXPENSES";
+      return getPersonalFinancesTool(context, {
+        from: filters.from, to: filters.to, kind: expense ? "expense" : "income",
+        categoryId: filters.categoryId, categoryName: filters.categoryName, originName: filters.originName,
+        level: categoryRanking ? (/macrocategor/i.test(input.message) ? "MACRO" : "MICRO") : undefined,
+        search: filters.search ?? ("merchant" in filters ? filters.merchant : undefined),
+        minAmount: "minAmount" in filters ? filters.minAmount : undefined,
+        maxAmount: "maxAmount" in filters ? filters.maxAmount : undefined,
+      }, { showItems: true, byHousehold, comparePrevious });
+    }
+    if (interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ||
+        interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
+      const isCategory = interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL";
+      const raw = isCategory ? interpretation.arguments : applyExplicitPeriodCategoryFilter(interpretation.arguments, input.message);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return clarification([], "Indica un período de consulta válido.");
+      const args = raw as Record<string, unknown>;
+      if (typeof args.from !== "string" || typeof args.to !== "string") return clarification([], "Indica las fechas inicial y final.");
+      return getPersonalFinancesTool(context, {
+        from: args.from, to: args.to, kind: isCategory ? "expense" : undefined,
+        level: (isCategory ? args.level : args.categoryLevel) ?? undefined,
+        categoryName: args.categoryName ?? undefined, originName: args.originName ?? undefined,
+      }, { byHousehold, comparePrevious });
+    }
+  }
+
   if (interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL") {
     await assertAgentExecutionCurrent(context);
     const summary: PeriodFinancialSummary = await getPeriodFinancialSummaryTool(
       context,
-      applyExplicitPeriodCategoryFilter(interpretation.arguments, input.message),
+      applyExplicitPeriodCategoryFilter(withoutPersonalOrigin(interpretation.arguments), input.message),
     );
     const explanation = summary.complete
       ? await explainPeriodFinancialSummary(interpretation, summary)
@@ -3148,7 +3205,7 @@ export async function processAgentMessage(
   if (interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
     await assertAgentExecutionCurrent(context);
     const summary: PeriodExpenseCategorySummary =
-      await getPeriodExpenseCategorySummaryTool(context, interpretation.arguments);
+      await getPeriodExpenseCategorySummaryTool(context, withoutPersonalOrigin(interpretation.arguments));
     let message: string;
     if (!summary.complete) {
       message = periodCategoryFailureMessage(summary.failureReason);

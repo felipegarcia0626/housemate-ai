@@ -1402,8 +1402,20 @@ async function main() {
     path.join(root, "components", "dashboard-financial-view.tsx"),
     "utf8",
   );
+  const aggregateTrend = dashboardPresentation.buildDashboardTrendSeries(
+    [{date:"2026-12-01",amount:5001.01,count:5001}], [{date:"2026-12-02",amount:125.11,count:2}],
+    {from:"2026-12-01",to:"2026-12-03"}, "day"
+  );
+  assert.equal(aggregateTrend.expenseCount, 5001);
+  assert.equal(aggregateTrend.totalExpenses, 5001.01);
+  assert.equal(aggregateTrend.points[2].expenseCount, 0);
+  const aggregateWeekday = dashboardPresentation.buildDashboardWeekdayDistribution(
+    [{id:"2026-12-01",expenseDate:"2026-12-01",totalAmount:5001.01,count:5001}], {from:"2026-12-01",to:"2026-12-03"}
+  );
+  assert.equal(aggregateWeekday.expenseCount,5001);
+  assert.equal(aggregateWeekday.totalAmount,5001.01);
   const rangeRequestEffect = dashboardViewSource.match(
-    /useEffect\(\(\) => \{[\s\S]*?\}, \[ranges, requestKey\]\);/,
+    /useEffect\(\(\) => \{[\s\S]*?\}, \[ranges, requestKey, personal, personalOrigin\]\);/,
   );
   assert.ok(
     rangeRequestEffect,
@@ -1434,12 +1446,12 @@ async function main() {
   console.log(
     "PASS granularity control preserves the selected range and does not re-fetch range data",
   );
-  assert.match(dashboardViewSource, /buildDashboardMemberExpenseDistribution/);
+  assert.match(dashboardViewSource, /adaptMemberDistribution/);
   assert.match(dashboardViewSource, /buildDashboardFinancialComposition/);
   assert.match(dashboardViewSource, /buildDashboardWeekdayDistribution/);
   assert.match(dashboardViewSource, /Array\.isArray\(value\.distributions\)/);
-  assert.match(dashboardViewSource, /ids\.has\(id\)/);
-  assert.match(dashboardViewSource, /allRows\.length !== total/);
+  assert.match(dashboardViewSource, /report\.by_day/);
+  assert.doesNotMatch(dashboardViewSource, /fetchCompleteCollection|readPersonalActivity/);
   assert.match(dashboardViewSource, /parte asignada/);
   assert.match(
     dashboardViewSource.replace(/\s+/g, " "),

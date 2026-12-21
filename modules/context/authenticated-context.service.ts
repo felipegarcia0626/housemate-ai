@@ -5,6 +5,7 @@ import {
 import {
   AuthenticatedContextRepositoryError,
   findActiveMembershipsByUserId,
+  findSelectableHouseholdsByUserId,
   findApplicationUserByAuthUserId,
   type ActiveMembershipRecord,
   type ApplicationUserRecord,
@@ -35,6 +36,14 @@ const defaultDependencies: AuthenticatedContextDependencies = {
   findActiveMembershipsByUserId,
   getSelectedHouseholdId: getSelectedWebHouseholdId,
 };
+
+export async function resolveAgentWebPerspective(context: Readonly<AuthenticatedContext>): Promise<{ personal: boolean; householdName: string }> {
+  const memberships = await findSelectableHouseholdsByUserId(context.userId);
+  const selected = memberships.find((membership) =>
+    membership.householdId === context.householdId && membership.memberId === context.memberId);
+  if (!selected) throw contextError("NO_ACTIVE_MEMBERSHIP");
+  return { personal: selected.individual, householdName: selected.householdName };
+}
 
 function contextError(
   code: AuthenticatedContextError["code"],

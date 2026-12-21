@@ -646,7 +646,7 @@ async function main() {
   const registered = requests[0].tools.find((row) => row.name === "get_period_expense_category_summary");
   assert.equal(registered.strict, true);
   assert.equal(registered.parameters.additionalProperties, false);
-  assert.deepEqual(registered.parameters.required, ["from", "to", "level", "categoryName"]);
+  assert.deepEqual(registered.parameters.required, ["from", "to", "level", "categoryName", "originName"]);
   for (const badBody of [
     {
       id: "response-category", status: "completed",
@@ -749,7 +749,7 @@ async function main() {
   );
   const financialToolSchema = combinedRequests[0].tools.find((row) => row.name === "get_period_financial_summary");
   assert.deepEqual(financialToolSchema.parameters.required, [
-    "from", "to", "categoryLevel", "categoryName",
+    "from", "to", "categoryLevel", "categoryName", "originName",
   ]);
 
   const namedCombinedFixture = fixture({ rows: longRangeRows }, {

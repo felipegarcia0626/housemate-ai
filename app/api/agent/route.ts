@@ -1,5 +1,6 @@
 import {
   resolveAuthenticatedContext,
+  resolveAgentWebPerspective,
 } from "@/modules/context/authenticated-context.service";
 import { AuthenticatedContextError } from "@/modules/context/authenticated-context.types";
 import { processAgentMessage } from "@/modules/agent/conversation.service";
@@ -100,12 +101,16 @@ export async function POST(request: Request): Promise<Response> {
       actorMemberId: authenticated.memberId,
       conversationKey: `web:${authenticated.householdId}:${authenticated.memberId}`,
       source: "WEB" as const,
+      ...await resolveAgentWebPerspective(authenticated),
     };
     const result = await processAgentMessage(context, {
       message: (body as { message: string }).message,
     });
     console.info("[agent]", JSON.stringify({ requestId, stage: "completed", resultType: result.type }));
-    return Response.json({ data: result });
+    const destination = context.personal && ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
+      ? { destinationHousehold: context.householdName }
+      : {};
+    return Response.json({ data: { ...result, ...destination } });
   } catch (error) {
     console.error("[agent]", JSON.stringify({
       requestId,

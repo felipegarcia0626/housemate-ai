@@ -227,7 +227,7 @@ class FakeQuery {
           .filter((household) => this.inFilters?.every(({ column, values }) =>
             column !== "id" || values.includes(household.householdId),
           ))
-          .map((household) => ({ id: household.householdId, name: household.householdName })),
+          .map((household) => ({ id: household.householdId, name: household.householdName, individual_owner_user_id: household.individual ? "user-1" : null })),
         error: null,
       };
     }
@@ -2393,6 +2393,19 @@ async function runHarness() {
   assert.equal(whatsappUserContext.selected_household_id, secondHouseholdId);
   assert.equal(agentCalls.at(-1).context.householdId, secondHouseholdId);
   console.log("PASS WhatsApp automatically persists its only active membership");
+  activeWhatsAppHouseholds = [
+    {householdId,householdName:"Mis finanzas",memberId,individual:true},
+    {householdId:secondHouseholdId,householdName:"Casa compartida",memberId:secondHouseholdMemberId},
+  ];
+  whatsappUserContext.selected_household_id=null;whatsappUserContext.selected_member_id=null;
+  assert.equal((await route.POST(signedRequest(rawBody(incomingPayload("event-personal-default","Muéstrame los gastos"))))).status,200);
+  assert.equal(whatsappUserContext.selected_household_id,householdId);
+  assert.equal(agentCalls.at(-1).context.personal,true);
+  whatsappUserContext.selected_household_id=secondHouseholdId;whatsappUserContext.selected_member_id=secondHouseholdMemberId;
+  assert.equal((await route.POST(signedRequest(rawBody(incomingPayload("event-personal-preserve-shared","Muéstrame los gastos"))))).status,200);
+  assert.equal(agentCalls.at(-1).context.householdId,secondHouseholdId);
+  assert.equal(agentCalls.at(-1).context.personal,false);
+  console.log("PASS structural personal default and existing collective selection preserved");
 
   activeWhatsAppHouseholds = [
     { householdId, householdName: "Casa principal", memberId },

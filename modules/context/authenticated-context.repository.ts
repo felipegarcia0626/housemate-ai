@@ -13,6 +13,7 @@ export interface ActiveMembershipRecord {
 export interface SelectableHouseholdRecord {
   householdId: string;
   householdName: string;
+  individual: boolean;
   memberId: string;
 }
 
@@ -74,15 +75,16 @@ export async function findSelectableHouseholdsByUserId(
   if (memberships.length === 0) return [];
   const { data, error } = await getSupabaseAdminClient()
     .from("tb_households")
-    .select("id, name")
+    .select("id, name, individual_owner_user_id")
     .in("id", memberships.map((membership) => membership.householdId));
   if (error) throw new AuthenticatedContextRepositoryError(error);
-  const names = new Map((data ?? []).map((household) => [household.id, household.name]));
+  const names = new Map((data ?? []).map((household) => [household.id, household]));
   return memberships
     .filter((membership) => names.has(membership.householdId))
     .map((membership) => ({
       householdId: membership.householdId,
-      householdName: names.get(membership.householdId) as string,
+      householdName: names.get(membership.householdId)!.name,
+      individual: names.get(membership.householdId)?.individual_owner_user_id === userId,
       memberId: membership.memberId,
     }));
 }

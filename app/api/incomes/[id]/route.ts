@@ -1,7 +1,7 @@
 import { getConfiguredHttpHouseholdContext } from "@/app/api/_lib/http-context";
 import { resolveAuthenticatedContext } from "@/modules/context/authenticated-context.service";
 import { AuthenticatedContextError } from "@/modules/context/authenticated-context.types";
-import { deleteIncome, updateIncome } from "@/modules/incomes/income.service";
+import { deleteIncome, getIncomeById, updateIncome } from "@/modules/incomes/income.service";
 import {
   IncomeDomainError,
   type IncomeUpdateInput,
@@ -57,6 +57,23 @@ function publicIncome(income: Awaited<ReturnType<typeof updateIncome>>) {
   };
 }
 
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (new URL(request.url).search) return invalidRequest(400);
+  const { id } = await params;
+  if (!UUID_PATTERN.test(id)) return invalidRequest();
+  try {
+    const context = await resolveAuthenticatedContext();
+    return Response.json({ data: publicIncome(await getIncomeById(context, id)) }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (error) {
+    if (error instanceof AuthenticatedContextError) return contextErrorResponse(error);
+    if (error instanceof IncomeDomainError && error.code === "NOT_FOUND") {
+      return errorResponse(404, "NOT_FOUND", "Recurso no encontrado.");
+    }
+    return errorResponse(500, "INTERNAL_ERROR", "No fue posible completar la operación.");
+  }
+}
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },

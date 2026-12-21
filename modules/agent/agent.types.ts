@@ -14,6 +14,7 @@ import type { Category } from "@/modules/categories/category.types";
 import type { SharingRule } from "@/modules/sharing-rules/sharing-rule.types";
 import type { PeriodFinancialSummary } from "./tools/get-period-financial-summary.tool";
 import type { PeriodExpenseCategorySummary } from "@/modules/dashboard/dashboard.types";
+import type { AgentPersonalReport } from "@/modules/personal-finances/agent-personal-finance.contract";
 
 export interface AgentContext {
   /** Auth identity supplied only by the controlled Web channel. */
@@ -22,6 +23,9 @@ export interface AgentContext {
   actorMemberId: string;
   conversationKey: string;
   source: ExpenseSource;
+  /** Structural personal-household perspective, resolved by a trusted channel. */
+  personal?: boolean;
+  householdName?: string;
   /** Trusted channel execution guard. Never included in model input or schemas. */
   whatsappExecution?: {
     event?: import("@/modules/whatsapp/whatsapp-event.repository").WhatsAppEventFence;
@@ -232,6 +236,7 @@ export interface AgentInterpretationErrorResult {
 }
 
 export type AgentReadOperation =
+  | "GET_PERSONAL_FINANCES"
   | "GET_PERIOD_FINANCIAL_SUMMARY"
   | "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY"
   | "GET_EXPENSES"
@@ -247,6 +252,7 @@ export interface AgentReadResult {
   data:
     | PeriodFinancialSummary
     | PeriodExpenseCategorySummary
+    | AgentPersonalReport
     | ExpenseListItem[]
     | IncomeListResult
     | BalanceResult

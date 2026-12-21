@@ -449,6 +449,10 @@ class FakeQuery {
   }
 }
 
+const personalReportFixture = {
+  income:"3500000", expense:"600000", result:"2900000", income_count:2, expense_count:3,
+  by_category:[], by_household:[], items:[],
+};
 const fakeClient = {
   from(table) {
     operations.push({ type: "from", table });
@@ -456,6 +460,7 @@ const fakeClient = {
   },
   rpc(name, args) {
     operations.push({ type: "rpc", name, args });
+    if(name==="fn_agent_whatsapp_personal_report"){assert.ok(eventContexts.has(args.p_event_id));return {data:personalReportFixture,error:null};}
     proposals.forEach(initializeProposalVersion);
     if (args.p_event_id) {
       const context = eventContexts.get(args.p_event_id);
@@ -915,6 +920,7 @@ function createLoader(overrides = new Map()) {
               }
 
               operations.push({ type: "auth_rpc", name, args });
+              if(name==="fn_agent_web_personal_report") return {data:personalReportFixture,error:null};
               proposals.forEach(initializeProposalVersion);
               if (name === "fn_create_web_pending_proposal") {
                 if (pendingProposalCreationFailure) {
@@ -10879,10 +10885,60 @@ async function main() {
   assert.ok(!createExpenseTypeSource.includes("memberId"));
   assert.ok(
     openaiSource.replace(/\r\n/g, "\n").includes(
-      "Never return household, actor,\ncreatedBy, source, member ids",
+      "Never return household identifier, actor,\ncreatedBy, source, member ids",
     ),
   );
   console.log("PASS payer model contract exposes only a member name");
+  for(const channel of ["WEB","WHATSAPP"]){
+    const base={...contextA,personal:true,householdName:"Mis finanzas",source:channel,conversationKey:"C35-personal-"+channel};
+    const context=channel==="WHATSAPP"?withWhatsAppExecution(base):base;
+    const result=await conversation.processAgentMessage(context,{message:"Mi balance"},async()=>({kind:"GET_BALANCE"}));
+    assert.equal(result.operation,"GET_PERSONAL_FINANCES");
+    assert.equal(result.data.expense,"600000");
+    assert.equal(result.data.income,"3500000");
+    assert.equal(result.data.result,"2900000");
+    const query=operations.findLast(entry=>entry.name===(channel==="WEB"?"fn_agent_web_personal_report":"fn_agent_whatsapp_personal_report"));
+    assert.ok(query);
+    assert.ok(!Object.keys(query.args).includes("p_user_id"),"No model or caller supplied actor");
+    const filteredBalance=await conversation.processAgentMessage(context,{message:"Mi balance en Familia"},async()=>({kind:"GET_BALANCE",filters:{originName:"Familia",from:"2026-12-01",to:"2026-12-31"}}));
+    assert.equal(filteredBalance.operation,"GET_PERSONAL_FINANCES");
+    const filteredCall=operations.findLast(entry=>entry.name===(channel==="WEB"?"fn_agent_web_personal_report":"fn_agent_whatsapp_personal_report"));
+    assert.equal(filteredCall.args.p_origin,"Familia");
+    assert.equal(filteredCall.args.p_from,"2026-12-01");
+    assert.equal(filteredCall.args.p_to,"2026-12-31");
+    const otherUser=await conversation.processAgentMessage(context,{message:"Balance de otro integrante"},async()=>({kind:"GET_BALANCE",filters:{memberId:memberB}}));
+    assert.equal(otherUser.type,"CLARIFICATION_REQUIRED");
+    const target=await conversation.processAgentMessage(context,{message:"Registra en Otro"},async()=>({kind:"CREATE_EXPENSE",targetHouseholdName:"Otro",totalAmount:"100"}));
+    assert.equal(target.type,"CLARIFICATION_REQUIRED");
+  }
+  console.log("PASS personal totals for Web and WhatsApp and explicit foreign write destination blocked");
+  for (const source of ["WEB","WHATSAPP"]) {
+    const base = {...contextA, source, personal:true, householdName:"Mis finanzas", conversationKey:"C35-write-"+source};
+    const context=source==="WHATSAPP"?withWhatsAppExecution(base):base;
+    await expectAgentError(agentService.createExpenseProposal(context,{...expenseInput,paidByMemberId:memberB}),"VALIDATION_ERROR");
+    const beforeExpenses=createdExpenses.length;
+    const expense=await agentService.createExpenseProposal(context, expenseInput);
+    const stored=proposals.find(p=>p.id===expense.proposalId);
+    assert.equal(stored.household_id,context.householdId);
+    assert.deepEqual(stored.payload.expense.splits,[{householdMemberId:memberA,percentage:100}]);
+    assert.equal(createdExpenses.length,beforeExpenses);
+    const foreignBase={...base,householdId:householdB,actorMemberId:memberB,personal:false,conversationKey:"C35-foreign-"+source};
+    const foreign=source==="WHATSAPP"?withWhatsAppExecution(foreignBase):foreignBase;
+    await assert.rejects(agentService.confirmAgentProposal(foreign,expense.proposalId));
+    const confirmed=await agentService.confirmAgentProposal(context,expense.proposalId);
+    assert.equal(confirmed.status,"CONFIRMED");
+    await agentService.confirmAgentProposal(context,expense.proposalId);
+    assert.equal(createdExpenses.length,beforeExpenses+1);
+    const incomeContextBase={...base,conversationKey:"C35-income-"+source};
+    const incomeContext=source==="WHATSAPP"?withWhatsAppExecution(incomeContextBase):incomeContextBase;
+    const incomeBefore=createdIncomes.length;
+    const income=await agentService.createIncomeProposal(incomeContext,{memberId:memberA,amount:100,incomeDate:"2026-08-12",description:"Ingreso personal",categoryId:"category-income-salary"});
+    assert.equal(proposals.find(p=>p.id===income.proposalId).household_id,householdA);
+    await agentService.confirmAgentProposal(incomeContext,income.proposalId);
+    await agentService.confirmAgentProposal(incomeContext,income.proposalId);
+    assert.equal(createdIncomes.length,incomeBefore+1);
+  }
+  console.log("PASS personal expense and income destinations, 100%, cross-context rejection and idempotent confirmation for both channels");
 
   for (const source of [
     fs.readFileSync(conversationModule, "utf8"),

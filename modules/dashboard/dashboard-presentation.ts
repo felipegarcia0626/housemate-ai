@@ -31,6 +31,7 @@ export type DashboardDateRangeValidation =
   | { valid: false; message: string };
 
 export interface DashboardTrendRecord {
+  count?: number;
   date: string;
   amount: number;
 }
@@ -108,6 +109,7 @@ export interface DashboardFinancialComposition {
 }
 
 export interface DashboardWeekdayExpenseRecord {
+  count?: number;
   id: string;
   expenseDate: string;
   totalAmount: number;
@@ -646,6 +648,8 @@ export function buildDashboardTrendSeries(
       if (date.getTime() < from.getTime() || date.getTime() > to.getTime()) {
         continue;
       }
+      const count = record.count ?? 1;
+      if (!Number.isSafeInteger(count) || count < 1) throw new Error("Invalid dashboard movement count.");
       const cents = toCents(record.amount, `${kind}[${index}].amount`);
       if (cents < BigInt(0)) {
         throw new Error(`${kind}[${index}].amount cannot be negative.`);
@@ -656,14 +660,14 @@ export function buildDashboardTrendSeries(
 
       if (kind === "income") {
         bucket.incomeCents += cents;
-        bucket.incomeCount += 1;
+        bucket.incomeCount += count;
         totalIncomeCents += cents;
-        incomeCount += 1;
+        incomeCount += count;
       } else {
         bucket.expenseCents += cents;
-        bucket.expenseCount += 1;
+        bucket.expenseCount += count;
         totalExpenseCents += cents;
-        expenseCount += 1;
+        expenseCount += count;
       }
     }
   };
@@ -1028,9 +1032,11 @@ export function buildDashboardWeekdayDistribution(
     }
     const weekdayIndex = (date.getUTCDay() + 6) % 7;
     amountByWeekday[weekdayIndex] += amount;
-    countByWeekday[weekdayIndex] += 1;
+    const count = expense.count ?? 1;
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error("Invalid dashboard movement count.");
+    countByWeekday[weekdayIndex] += count;
     totalAmountCents += amount;
-    expenseCount += 1;
+    expenseCount += count;
   }
 
   return {

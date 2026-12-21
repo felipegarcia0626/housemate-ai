@@ -130,6 +130,7 @@ function buildFilters(searchParams: URLSearchParams): ExpenseReadFilters {
 }
 
 const CREATE_FIELDS = new Set([
+  "automaticAssignment",
   "merchant",
   "description",
   "totalAmount",
@@ -164,15 +165,11 @@ function parseCreateInput(
 
   assertAllowedFields(body, CREATE_FIELDS);
 
-  for (const field of [
-    "totalAmount",
-    "expenseDate",
-    "paidByMemberId",
-    "splits",
-  ]) {
-    if (!Object.hasOwn(body, field)) {
-      throw new Error("missing required field");
-    }
+  const automatic = body.automaticAssignment === true;
+  if (body.automaticAssignment !== undefined && !automatic) throw new Error("invalid automatic assignment");
+  if (automatic && ("paidByMemberId" in body || "splits" in body)) throw new Error("conflicting assignment");
+  for (const field of automatic ? ["totalAmount", "expenseDate"] : ["totalAmount", "expenseDate", "paidByMemberId", "splits"]) {
+    if (!Object.hasOwn(body, field)) throw new Error("missing required field");
   }
 
   const items = body.items;
@@ -195,11 +192,12 @@ function parseCreateInput(
     }
   }
 
-  if (!Array.isArray(body.splits)) {
+  const splits = automatic ? [{ memberId: createdBy, percentage: 100 }] : body.splits;
+  if (!Array.isArray(splits)) {
     throw new Error("splits must be an array");
   }
 
-  for (const split of body.splits) {
+  for (const split of splits) {
     if (!isRecord(split)) {
       throw new Error("split must be an object");
     }
@@ -214,7 +212,8 @@ function parseCreateInput(
 
   return {
     createdBy,
-    paidByMemberId: body.paidByMemberId as string,
+    automaticAssignment: automatic ? true : undefined,
+    paidByMemberId: automatic ? createdBy : body.paidByMemberId as string,
     categoryId: (body.categoryId as string | null | undefined) ?? null,
     receiptId: (body.receiptId as string | null | undefined) ?? null,
     merchant: (body.merchant as string | null | undefined) ?? null,
@@ -231,7 +230,7 @@ function parseCreateInput(
         categoryId: (item.categoryId as string | null | undefined) ?? null,
       }),
     ),
-    splits: (body.splits as Array<Record<string, unknown>>).map((split) => ({
+    splits: splits.map((split) => ({
       householdMemberId: split.memberId as string,
       percentage: split.percentage as number,
     })),
@@ -329,6 +328,10 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const context = await resolveAuthenticatedContext();
+    const expectedHousehold = request.headers.get("X-HouseMate-Expected-Household");
+    if (expectedHousehold && expectedHousehold !== context.householdId) {
+      return Response.json({ error: { code: "HOUSEHOLD_CHANGED", message: "El hogar activo cambió. Vuelve a abrir el formulario." } }, { status: 409 });
+    }
     const input = parseCreateInput(body, context.memberId);
     const expense = await createExpense(
       { ...context, actorMemberId: context.memberId },

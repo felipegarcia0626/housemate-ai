@@ -9,6 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { DetailEye, MovementDetailDialog } from "@/components/movement-detail-dialog";
+import { MovementFilterBar, MovementListSummary, MovementModuleHeader } from "@/components/movement-list-controls";
+import { PersonalFinancesView } from "@/components/personal-finances-view";
 import type { HierarchicalCategory } from "@/modules/categories/category.types";
 import { createSupabaseBrowserClient } from "@/infrastructure/auth/supabase-browser.client";
 import { LoginForm } from "@/components/auth/login-form";
@@ -106,7 +109,9 @@ type ExpenseSplitDraft = { memberId: string; percentage: number | string };
 type SelectableHousehold = {
   householdId: string;
   householdName: string;
+  memberId?: string;
   selected?: boolean;
+  individual?: boolean;
 };
 type SharingRule = {
   id: string;
@@ -117,6 +122,7 @@ type Balance = {
   members: { memberId: string; paid: number; share: number; balance: number }[];
 };
 type AgentResult = {
+  destinationHousehold?: string;
   type?: string;
   message?: string;
   operation?: string;
@@ -861,6 +867,14 @@ function HomePageContent() {
     setIncomeCategories([]);
     setMembers([]);
     setRules([]);
+    setShowExpenseForm(false);
+    setShowIncomeForm(false);
+    setExpenseForm(initialExpense);
+    setIncomeForm(initialIncome);
+    setExpenseFiltersOpen(false);
+    setIncomeFiltersOpen(false);
+    setExpenseFilterDraft({ minAmount: "", maxAmount: "" });
+    setIncomeFilterDraft({ minAmount: "", maxAmount: "" });
     setAgentResult(null);
     setAgentMessage("");
     setAgentError("");
@@ -1073,7 +1087,7 @@ function HomePageContent() {
     micro: string;
   } {
     if (category === null)
-      return { macro: "Sin macro", micro: "Sin categoría" };
+      return { macro: "Sin categoría", micro: "—" };
     const hierarchicalCategory = expenseCategories.find(
       (candidate) => candidate.id === category.id,
     );
@@ -1101,10 +1115,12 @@ function HomePageContent() {
     macro: string;
     micro: string;
   } {
-    if (!categoryId) return { macro: "Sin macro", micro: "Sin categoría" };
+    if (!categoryId) return { macro: "Sin categoría", micro: "—" };
     const hierarchicalCategory = incomeCategories.find(
       (category) => category.id === categoryId,
     );
+    const macro = incomeCategories.find((candidate) => candidate.macroId === categoryId);
+    if (macro) return { macro: macro.macroName, micro: "—" };
     if (hierarchicalCategory) {
       return {
         macro: hierarchicalCategory.macroName,
@@ -1123,6 +1139,12 @@ function HomePageContent() {
     householdOptions.find((household) => household.selected) ??
     (householdOptions.length === 1 ? householdOptions[0] : undefined);
 
+  const [collectiveDetail, setCollectiveDetail] = useState<{ title: string; fields: [string, string][] } | null>(null);
+  const [manageIndividual, setManageIndividual] = useState(false);
+  const personalCreation = useRef(false);
+  const [personalListScope, setPersonalListScope] = useState<{ from: string; to: string; household: string }>();
+  const personalSection = section === "dashboard" || section === "expenses" || section === "incomes" ? section : null;
+  const showPersonal = !!activeHousehold?.individual && !!personalSection && !manageIndividual;
   const expenseFilterCount = [
     expenseListFrom,
     expenseListTo,
@@ -1145,17 +1167,49 @@ function HomePageContent() {
     incomeListMaxAmount,
   );
 
+  function closeFinancialCreation(kind: "expense" | "income"): void {
+    if (kind === "expense") setShowExpenseForm(false);
+    else setShowIncomeForm(false);
+    if (personalCreation.current) {
+      personalCreation.current = false;
+      setManageIndividual(false);
+    }
+  }
+  function toggleIndividualManagement(): void {
+    personalCreation.current = false;
+    setShowExpenseForm(false);
+    setShowIncomeForm(false);
+    setManageIndividual((value) => !value);
+  }
+  function openNewExpense(): void {
+    const payer = members.find((member) => member.id === activeHousehold?.memberId);
+    setExpenseForm({
+      ...initialExpense,
+      expenseDate: new Date().toISOString().slice(0, 10),
+      paidByMemberId: payer?.id ?? (members.length === 1 ? members[0].id : ""),
+      splits: equalSplits(members.map((member) => member.id)),
+    });
+    setExpenseMacroId("");
+    setExpenseFormError("");
+    setShowExpenseForm(true);
+  }
+
+  function openNewIncome(): void {
+    const owner = members.find((member) => member.id === activeHousehold?.memberId);
+    setIncomeForm({
+      ...initialIncome,
+      incomeDate: new Date().toISOString().slice(0, 10),
+      memberId: owner?.id ?? (members.length === 1 ? members[0].id : ""),
+    });
+    setIncomeMacroId("");
+    setError("");
+    setShowIncomeForm(true);
+  }
+
   function memberLabel(memberId: string): string {
     return memberNames[memberId] ?? memberId;
   }
 
-  function openExpenseFilters(): void {
-    setExpenseFilterDraft({
-      minAmount: expenseListMinAmount,
-      maxAmount: expenseListMaxAmount,
-    });
-    setExpenseFiltersOpen(true);
-  }
 
   function applyExpenseFilters(): void {
     setExpenseListMinAmount(expenseFilterDraft.minAmount);
@@ -1242,13 +1296,6 @@ function HomePageContent() {
     setIncomeMemberFilterQuery("");
   }
 
-  function openIncomeFilters(): void {
-    setIncomeFilterDraft({
-      minAmount: incomeListMinAmount,
-      maxAmount: incomeListMaxAmount,
-    });
-    setIncomeFiltersOpen(true);
-  }
 
   function applyIncomeFilters(): void {
     setIncomeListMinAmount(incomeFilterDraft.minAmount);
@@ -1439,32 +1486,14 @@ function HomePageContent() {
       else failed("incomeCategories");
       if (memberResult.status === "fulfilled") {
         setMembers(memberResult.value);
-        const firstMemberId = memberResult.value[0]?.id ?? "";
-        setIncomeForm((current) => ({
-          ...current,
-          memberId: current.memberId || firstMemberId,
-        }));
-        setExpenseForm((current) => ({
-          ...current,
-          paidByMemberId: current.paidByMemberId || firstMemberId,
-          splits:
-            current.splits.length > 0
-              ? current.splits
-              : equalSplits(memberResult.value.map((member) => member.id)),
-        }));
+
+
       } else failed("members");
       if (ruleResult.status === "fulfilled") {
         const ruleData = ruleResult.value;
         setRules(ruleData);
-        const firstMemberId = ruleData[0]?.splits[0]?.memberId ?? "";
-        setIncomeForm((current) => ({
-          ...current,
-          memberId: current.memberId || firstMemberId,
-        }));
-        setExpenseForm((current) => ({
-          ...current,
-          paidByMemberId: current.paidByMemberId || firstMemberId,
-        }));
+
+
       } else failed("sharingRules");
       if (balanceResult.status === "fulfilled") setBalance(balanceResult.value);
       else failed("balance");
@@ -1553,7 +1582,11 @@ function HomePageContent() {
     setHouseholdOptions([]);
   }
 
-  async function selectHousehold(householdId: string): Promise<void> {
+  async function selectHousehold(householdId: string): Promise<boolean> {
+    personalCreation.current = false;
+    setManageIndividual(false);
+    setPersonalListScope(undefined);
+    setSection("dashboard");
     const generation = invalidateHouseholdOperations();
     setHouseholdSelectionBusy(true);
     setHouseholdSelectionError("");
@@ -1562,15 +1595,17 @@ function HomePageContent() {
         method: "POST",
         body: JSON.stringify({ householdId }),
       });
-      if (generation !== householdGeneration.current) return;
+      if (generation !== householdGeneration.current) return false;
       setHouseholdSelectionRequired(false);
       setHouseholdOptions([]);
       setAuthBoundaryError("");
       clearHouseholdData();
       await refresh();
+      return true;
     } catch {
-      if (generation !== householdGeneration.current) return;
+      if (generation !== householdGeneration.current) return false;
       setHouseholdSelectionError("No fue posible seleccionar ese hogar.");
+      return false;
     } finally {
       if (generation === householdGeneration.current)
         setHouseholdSelectionBusy(false);
@@ -1803,23 +1838,40 @@ function HomePageContent() {
     session?.user.id,
   ]);
 
+  async function openCollectiveDetail(title: string, loadFields: () => Promise<[string, string][]>) {
+    const generation = householdGeneration.current;
+    const householdId = activeHousehold?.householdId;
+    setCollectiveDetail({ title, fields: [] });
+    try {
+      const choices = await api<SelectableHousehold[]>("/api/auth/households");
+      if (generation !== householdGeneration.current) return;
+      if (!choices.some((choice) => choice.selected && choice.householdId === householdId)) throw new Error();
+      const fields = await loadFields();
+      if (generation === householdGeneration.current) setCollectiveDetail((current) => current ? { title, fields } : null);
+    } catch {
+      if (generation === householdGeneration.current) {
+        setCollectiveDetail((current) => current ? { title, fields: [["Estado", "Movimiento no disponible."]] } : null);
+      }
+    }
+  }
+
   async function submitExpense(event: FormEvent) {
     event.preventDefault();
-    if (!expenseForm.paidByMemberId) {
+    const automatic = members.length === 1;
+    if (!automatic && !expenseForm.paidByMemberId) {
       setExpenseFormError("Selecciona un pagador.");
       return;
     }
-    if (
-      expenseForm.splits.length === 0 ||
+    if (!automatic && (expenseForm.splits.length === 0 ||
       expenseForm.splits.some(
         (split) => percentageBasisPoints(split.percentage) === null,
-      )
+      ))
     ) {
       setExpenseFormError("Ingresa porcentajes válidos entre 0 y 100.");
       return;
     }
     if (
-      expenseForm.splits.reduce(
+      !automatic && expenseForm.splits.reduce(
         (sum, split) =>
           sum + (percentageBasisPoints(split.percentage) ?? BigInt(0)),
         BigInt(0),
@@ -1835,22 +1887,23 @@ function HomePageContent() {
     try {
       await api<Expense>("/api/expenses", {
         method: "POST",
+        headers: activeHousehold?.individual ? { "X-HouseMate-Expected-Household": activeHousehold.householdId } : undefined,
         body: JSON.stringify({
           merchant: expenseForm.merchant || null,
           description: expenseForm.description || null,
           totalAmount: Number(expenseForm.totalAmount),
           expenseDate: expenseForm.expenseDate,
-          paidByMemberId: expenseForm.paidByMemberId,
+          ...(automatic ? { automaticAssignment: true } : { paidByMemberId: expenseForm.paidByMemberId, splits: normalizeExpenseSplits(expenseForm.splits) }),
           categoryId: expenseForm.categoryId || null,
           items: [],
-          splits: normalizeExpenseSplits(expenseForm.splits),
+
         }),
       });
       if (generation !== householdGeneration.current) return;
       setExpenseForm(initialExpense);
       setExpenseFormError("");
       setExpenseMacroId("");
-      setShowExpenseForm(false);
+      closeFinancialCreation("expense");
       await refresh();
     } catch (cause) {
       if (generation !== householdGeneration.current) return;
@@ -2050,6 +2103,7 @@ function HomePageContent() {
     try {
       await api<Income>("/api/incomes", {
         method: "POST",
+        headers: activeHousehold?.individual ? { "X-HouseMate-Expected-Household": activeHousehold.householdId } : undefined,
         body: JSON.stringify({
           memberId: incomeForm.memberId,
           amount: Number(incomeForm.amount),
@@ -2061,7 +2115,7 @@ function HomePageContent() {
       if (generation !== householdGeneration.current) return;
       setIncomeForm(initialIncome);
       setIncomeMacroId("");
-      setShowIncomeForm(false);
+      closeFinancialCreation("income");
       await refresh();
     } catch (cause) {
       if (generation !== householdGeneration.current) return;
@@ -2348,11 +2402,13 @@ function HomePageContent() {
   }
 
   function presentAgentResult(result: AgentResult): string {
+    const destination = result.destinationHousehold ? `Destino: ${result.destinationHousehold}\n` : "";
     if (result.type === "PROPOSAL_CREATED")
-      return presentCreatedProposal(result);
+      return destination + presentCreatedProposal(result);
     if (result.type === "PROPOSAL_UPDATED")
-      return presentUpdatedProposal(result);
-    if (result.type !== "READ_RESULT") return describeAgentResult(result);
+      return destination + presentUpdatedProposal(result);
+    if (result.type !== "READ_RESULT") return destination + describeAgentResult(result);
+    if (result.operation === "GET_PERSONAL_FINANCES") return result.message ?? "No pude completar la consulta personal.";
     if (result.operation === "GET_PERIOD_FINANCIAL_SUMMARY") return result.message ?? "No pude completar la consulta del período.";
     if (result.operation === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY") {
       return result.message ?? "No pude completar la consulta por categoría.";
@@ -3079,6 +3135,10 @@ function HomePageContent() {
         >
           Household
         </Link>
+        <label>Hogar <select aria-label="Hogar activo" value={activeHousehold?.householdId ?? ""} disabled={householdSelectionBusy || busy} onChange={(event) => void selectHousehold(event.target.value)}>
+          <option value="" disabled>Selecciona un hogar</option>
+          {householdOptions.map((household) => <option key={household.householdId} value={household.householdId}>{household.householdName}</option>)}
+        </select></label>
         <NotificationsBell
           key={session?.user.id ?? "signed-out"}
           userId={session?.user.id}
@@ -3091,7 +3151,7 @@ function HomePageContent() {
           <button
             key={item}
             className={section === item ? "active" : ""}
-            onClick={() => setSection(item)}
+            onClick={() => { setManageIndividual(false); setSection(item); }}
           >
             {item === "dashboard"
               ? "Dashboard"
@@ -3110,16 +3170,42 @@ function HomePageContent() {
           {error}
         </p>
       )}
+      {householdSelectionError && <p role="alert">{householdSelectionError}</p>}
       {loading && <p className="loading">Cargando información…</p>}
+      {!loading && showPersonal && (section === "expenses" || section === "incomes") && (
+        <MovementModuleHeader personal kicker="MIS FINANZAS" title={section === "expenses" ? "Gastos" : "Ingresos"}>
+          <button className="primary expenses-create-button" type="button" onClick={() => {
+            personalCreation.current = true;
+            setManageIndividual(true);
+            if (section === "expenses") openNewExpense();
+            else openNewIncome();
+          }}>{section === "expenses" ? "+ Registrar gasto" : "+ Registrar ingreso"}</button>
+          <button className="secondary-control" type="button" onClick={toggleIndividualManagement}>
+            Gestionar hogar individual
+          </button>
+        </MovementModuleHeader>
+      )}
+      {activeHousehold?.individual && personalSection && personalSection !== "dashboard" && (
+        <div hidden={!showPersonal || loading}>
+          <PersonalFinancesView key={activeHousehold.householdId + personalSection} section={personalSection} initialScope={personalListScope} onSelectOrigin={selectHousehold} refreshVersion={dashboardRefreshVersion} />
+        </div>
+      )}
       {!loading && section === "dashboard" && (
         <FinancialDashboard
+          personal={!!activeHousehold?.individual}
+          key={activeHousehold?.householdId}
           householdName={activeHousehold?.householdName}
           refreshVersion={dashboardRefreshVersion}
           members={members}
           expenseCategories={expenseCategories}
           balance={balance}
           balanceError={resourceErrors.balance}
-          onOpenExpenses={(range) => {
+          onOpenExpenses={(range, origin) => {
+            if (origin !== undefined) {
+              setPersonalListScope({ ...range, household: origin });
+              setSection("expenses");
+              return;
+            }
             setExpenseListFrom(range.from);
             setExpenseListTo(range.to);
             setExpenseListSearch("");
@@ -3132,7 +3218,12 @@ function HomePageContent() {
             setExpenseListSortDirection("desc");
             setSection("expenses");
           }}
-          onOpenIncomes={(range) => {
+          onOpenIncomes={(range, origin) => {
+            if (origin !== undefined) {
+              setPersonalListScope({ ...range, household: origin });
+              setSection("incomes");
+              return;
+            }
             setIncomeListFrom(range.from);
             setIncomeListTo(range.to);
             setIncomeListSearch("");
@@ -3149,32 +3240,35 @@ function HomePageContent() {
           onOpenBalance={() => setSection("balance")}
         />
       )}
-      {!loading && section === "expenses" && (
+      {!loading && !showPersonal && section === "expenses" && (
         <section className="expenses-page">
-          <div className="expenses-page-header">
-            <div>
-              <p className="section-kicker">MOVIMIENTOS</p>
-              <h2>Expenses</h2>
-              <p className="muted">Gestiona los gastos del hogar.</p>
-            </div>
+          <MovementModuleHeader
+            personal={!!activeHousehold?.individual && manageIndividual}
+            kicker={activeHousehold?.individual ? "MIS FINANZAS · HOGAR INDIVIDUAL" : "MOVIMIENTOS"}
+            title={activeHousehold?.individual ? "Gastos" : "Expenses"}
+            description={activeHousehold?.individual ? "Gestiona los gastos del hogar individual." : "Gestiona los gastos del hogar."}
+          >
             <button
               className="primary expenses-create-button"
               type="button"
-              onClick={() => {
-                setExpenseFormError("");
-                setShowExpenseForm(true);
-              }}
+              onClick={openNewExpense}
             >
               + Registrar gasto
             </button>
-          </div>
+            {activeHousehold?.individual && (
+              <button className="secondary-control" type="button" onClick={toggleIndividualManagement}>
+                Volver al historial consolidado
+              </button>
+            )}
+          </MovementModuleHeader>
           {expenseListError && (
             <p className="alert" role="alert">
               {expenseListError}
             </p>
           )}
           <div className="panel expense-list-toolbar">
-            <div className="expenses-toolbar-main">
+            <MovementFilterBar open={expenseFiltersOpen} count={expenseFilterCount + Number(!!expenseListSearch.trim())} period={[expenseListFrom, expenseListTo].filter(Boolean).join(" – ") || "Todas las fechas"} onToggle={() => setExpenseFiltersOpen((value) => !value)} onClear={clearExpenseFilters} />
+            <div className="expenses-toolbar-main" hidden={!expenseFiltersOpen}>
               <label className="expense-search-field">
                 <span aria-hidden="true">⌕</span>
                 <input
@@ -3213,29 +3307,13 @@ function HomePageContent() {
                   />
                 </label>
               </div>
-              <button
-                type="button"
-                className={
-                  expenseFiltersOpen
-                    ? "secondary-control is-active"
-                    : "secondary-control"
-                }
-                onClick={() => {
-                  if (expenseFiltersOpen) setExpenseFiltersOpen(false);
-                  else openExpenseFilters();
-                }}
-              >
-                <FilterIcon />
-                Más filtros
-                {expenseFilterCount > 0 ? ` · ${expenseFilterCount}` : ""}
-              </button>
             </div>
             {expenseFiltersOpen && (
-              <div className="expense-filter-panel expense-amount-filter-panel">
+              <div className="expense-filter-panel">
                 <div className="expense-filter-panel-heading">
                   <div>
                     <strong>Más filtros</strong>
-                    <span>Filtra por monto sin salir del listado.</span>
+                    <span>Categorías e importe.</span>
                   </div>
                   <button
                     type="button"
@@ -3247,6 +3325,18 @@ function HomePageContent() {
                   </button>
                 </div>
                 <div className="expense-list-filter-grid">
+                  <label>Macrocategoría
+                    <select aria-label="Macrocategoría" value={expenseListMacroId} onChange={(event) => selectExpenseMacroFilter(event.target.value)}>
+                      <option value="">Todas</option>
+                      {expenseMacros.map((macro) => <option key={macro.id} value={macro.id}>{macro.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Microcategoría
+                    <select aria-label="Microcategoría" value={expenseListMicroId} onChange={(event) => selectExpenseMicroFilter(event.target.value)}>
+                      <option value="">Todas</option>
+                      {expenseCategories.filter((category) => !expenseListMacroId || category.macroId === expenseListMacroId).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    </select>
+                  </label>
                   <label>
                     Monto mínimo
                     <input
@@ -3293,13 +3383,7 @@ function HomePageContent() {
               </div>
             )}
           </div>
-          <div className="panel expense-list-summary" aria-live="polite">
-            <span>
-              {expenseListSummary.totalCount}{" "}
-              {expenseListSummary.totalCount === 1 ? "gasto" : "gastos"}
-            </span>
-            <strong>{money(expenseListSummary.totalAmount)}</strong>
-          </div>
+          <MovementListSummary label={`${expenseListSummary.totalCount} ${expenseListSummary.totalCount === 1 ? "gasto" : "gastos"}`} amount={money(expenseListSummary.totalAmount)} />
           <div className="expense-list-layout">
             {showExpenseForm && (
               <div
@@ -3319,7 +3403,7 @@ function HomePageContent() {
                         type="button"
                         className="filter-panel-close"
                         aria-label="Cerrar formulario de gasto"
-                        onClick={() => setShowExpenseForm(false)}
+                        onClick={() => closeFinancialCreation("expense")}
                       >
                         ×
                       </button>
@@ -3377,7 +3461,7 @@ function HomePageContent() {
                         }
                       />
                     </label>
-                    <label>
+                    {members.length === 1 ? <p className="muted">Pagado y asignado al 100% a {members[0].displayName}.</p> : <>                    <label>
                       Pagado por
                       <select
                         required
@@ -3390,7 +3474,7 @@ function HomePageContent() {
                         }
                       >
                         <option value="">Seleccionar</option>
-                        {memberIds.map((id) => (
+                        {members.map(({ id }) => (
                           <option key={id} value={id}>
                             {memberLabel(id)}
                           </option>
@@ -3464,7 +3548,7 @@ function HomePageContent() {
                       >
                         Repartir por partes iguales
                       </button>
-                    </fieldset>
+                    </fieldset></>}
                     <label>
                       Categoría principal
                       <select
@@ -3523,7 +3607,7 @@ function HomePageContent() {
                     <div className="expense-create-modal-actions">
                       <button
                         type="button"
-                        onClick={() => setShowExpenseForm(false)}
+                        onClick={() => closeFinancialCreation("expense")}
                         disabled={busy}
                       >
                         Cancelar
@@ -3539,7 +3623,7 @@ function HomePageContent() {
             <article className="panel expense-results">
               <div className="panel-heading">
                 <div>
-                  <h2>Gastos</h2>
+                  <h2>{activeHousehold?.individual ? "Historial de gastos" : "Gastos"}</h2>
                   <p className="muted">
                     {expenseListLoading
                       ? "Actualizando resultados..."
@@ -3574,7 +3658,7 @@ function HomePageContent() {
                       <button
                         type="button"
                         className="primary"
-                        onClick={() => setShowExpenseForm(true)}
+                        onClick={openNewExpense}
                       >
                         + Registrar gasto
                       </button>
@@ -3794,6 +3878,15 @@ function HomePageContent() {
                         className="actions expense-actions"
                         data-label="Acciones"
                       >
+                        <button type="button" className="expense-icon-button" aria-label="Ver detalle" title="Ver detalle"
+                          onClick={() => void openCollectiveDetail("Detalle de gasto", async () => {
+                            const fresh = await api<Expense>("/api/expenses/" + expense.id);
+                            return [
+                            ["Descripción", fresh.description || "—"], ["Fecha", formatExpenseDateForTable(fresh.expenseDate)],
+                            ["Macrocategoría", expenseCategoryParts(fresh.category).macro], ["Microcategoría", expenseCategoryParts(fresh.category).micro],
+                            ["Comercio", fresh.merchant || "—"], ["Importe original", money(fresh.totalAmount)],
+                            ["Pagador", fresh.paidBy?.name ?? "—"], ["Distribución", formatDistribution(fresh.distributions)],
+                          ]; })}><DetailEye /></button>
                         <button
                           type="button"
                           className="expense-icon-button"
@@ -3930,32 +4023,35 @@ function HomePageContent() {
           </div>
         </section>
       )}
-      {!loading && section === "incomes" && (
+      {!loading && !showPersonal && section === "incomes" && (
         <section className="expenses-page">
-          <div className="expenses-page-header">
-            <div>
-              <p className="section-kicker">MOVIMIENTOS</p>
-              <h2>Ingresos</h2>
-              <p className="muted">Gestiona los ingresos de tu hogar.</p>
-            </div>
+          <MovementModuleHeader
+            personal={!!activeHousehold?.individual && manageIndividual}
+            kicker={activeHousehold?.individual ? "MIS FINANZAS · HOGAR INDIVIDUAL" : "MOVIMIENTOS"}
+            title="Ingresos"
+            description={activeHousehold?.individual ? "Gestiona los ingresos del hogar individual." : "Gestiona los ingresos de tu hogar."}
+          >
             <button
               className="primary expenses-create-button"
               type="button"
-              onClick={() => {
-                setError("");
-                setShowIncomeForm(true);
-              }}
+              onClick={openNewIncome}
             >
               + Agregar ingreso
             </button>
-          </div>
+            {activeHousehold?.individual && (
+              <button className="secondary-control" type="button" onClick={toggleIndividualManagement}>
+                Volver al historial consolidado
+              </button>
+            )}
+          </MovementModuleHeader>
           {incomeListError && (
             <p className="alert" role="alert">
               {incomeListError}
             </p>
           )}
           <div className="panel expense-list-toolbar">
-            <div className="expenses-toolbar-main">
+            <MovementFilterBar open={incomeFiltersOpen} count={[incomeListFrom, incomeListTo, incomeListMemberId, incomeListMacroId, incomeListMicroId, incomeListMinAmount, incomeListMaxAmount, incomeListSearch.trim()].filter(Boolean).length} period={[incomeListFrom, incomeListTo].filter(Boolean).join(" – ") || "Todas las fechas"} onToggle={() => setIncomeFiltersOpen((value) => !value)} onClear={clearIncomeFilters} />
+            <div className="expenses-toolbar-main" hidden={!incomeFiltersOpen}>
               <label className="expense-search-field">
                 <span aria-hidden="true">⌕</span>
                 <input
@@ -3997,28 +4093,13 @@ function HomePageContent() {
                   />
                 </label>
               </div>
-              <button
-                type="button"
-                className={
-                  incomeFiltersOpen
-                    ? "secondary-control is-active"
-                    : "secondary-control"
-                }
-                onClick={() => {
-                  if (incomeFiltersOpen) setIncomeFiltersOpen(false);
-                  else openIncomeFilters();
-                }}
-              >
-                <FilterIcon />
-                Más filtros
-              </button>
             </div>
             {incomeFiltersOpen && (
-              <div className="expense-filter-panel expense-amount-filter-panel">
+              <div className="expense-filter-panel">
                 <div className="expense-filter-panel-heading">
                   <div>
                     <strong>Más filtros</strong>
-                    <span>Filtra por monto sin salir del listado.</span>
+                    <span>Categorías e importe.</span>
                   </div>
                   <button
                     type="button"
@@ -4030,6 +4111,24 @@ function HomePageContent() {
                   </button>
                 </div>
                 <div className="expense-list-filter-grid">
+                  <label>Macrocategoría
+                    <select aria-label="Macrocategoría" value={incomeListMacroId} onChange={(event) => selectIncomeMacroFilter(event.target.value)}>
+                      <option value="">Todas</option>
+                      {incomeMacros.map((macro) => <option key={macro.id} value={macro.id}>{macro.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Microcategoría
+                    <select aria-label="Microcategoría" value={incomeListMicroId} onChange={(event) => selectIncomeMicroFilter(event.target.value)}>
+                      <option value="">Todas</option>
+                      {incomeCategories.filter((category) => !incomeListMacroId || category.macroId === incomeListMacroId).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Integrante
+                    <select aria-label="Titular del ingreso" value={incomeListMemberId} onChange={(event) => selectIncomeMemberFilter(event.target.value)}>
+                      <option value="">Todos</option>
+                      {members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}
+                    </select>
+                  </label>
                   <label>
                     Monto mínimo
                     <input
@@ -4076,13 +4175,7 @@ function HomePageContent() {
               </div>
             )}
           </div>
-          <div className="panel expense-list-summary" aria-live="polite">
-            <span>
-              {incomeListPagination.total}{" "}
-              {incomeListPagination.total === 1 ? "ingreso" : "ingresos"}
-            </span>
-            <strong>{money(incomeListSummary.totalIncome)}</strong>
-          </div>
+          <MovementListSummary label={`${incomeListPagination.total} ${incomeListPagination.total === 1 ? "ingreso" : "ingresos"}`} amount={money(incomeListSummary.totalIncome)} />
           <div className="expense-list-layout">
             {showIncomeForm && (
               <div
@@ -4102,7 +4195,7 @@ function HomePageContent() {
                         type="button"
                         className="filter-panel-close"
                         aria-label="Cerrar formulario de ingreso"
-                        onClick={() => setShowIncomeForm(false)}
+                        onClick={() => closeFinancialCreation("income")}
                         disabled={busy}
                       >
                         ×
@@ -4231,7 +4324,7 @@ function HomePageContent() {
                     <div className="expense-create-modal-actions">
                       <button
                         type="button"
-                        onClick={() => setShowIncomeForm(false)}
+                        onClick={() => closeFinancialCreation("income")}
                         disabled={busy}
                       >
                         Cancelar
@@ -4247,7 +4340,7 @@ function HomePageContent() {
             <article className="panel expense-results">
               <div className="panel-heading">
                 <div>
-                  <h2>Ingresos</h2>
+                  <h2>{activeHousehold?.individual ? "Historial de ingresos" : "Ingresos"}</h2>
                 </div>
               </div>
               {incomeListLoading && (
@@ -4547,6 +4640,14 @@ function HomePageContent() {
                           className="actions expense-actions"
                           data-label="Acciones"
                         >
+                          <button type="button" className="expense-icon-button" aria-label="Ver detalle" title="Ver detalle"
+                            onClick={() => void openCollectiveDetail("Detalle de ingreso", async () => {
+                            const fresh = await api<Income>("/api/incomes/" + income.id);
+                            return [
+                              ["Descripción", fresh.description || "—"], ["Fecha", formatExpenseDateForTable(fresh.incomeDate)],
+                              ["Macrocategoría", incomeCategoryParts(fresh.categoryId).macro], ["Microcategoría", incomeCategoryParts(fresh.categoryId).micro],
+                              ["Importe", money(fresh.amount)], ["Titular", memberLabel(fresh.memberId)],
+                            ]; })}><DetailEye /></button>
                           <button
                             type="button"
                             className="expense-icon-button"
@@ -4703,6 +4804,9 @@ function HomePageContent() {
           <p className="alert">{resourceErrors.balance}</p>
         </section>
       )}
+      {collectiveDetail && <MovementDetailDialog title={collectiveDetail.title} onClose={() => setCollectiveDetail(null)}>
+        {collectiveDetail.fields.length ? <dl>{collectiveDetail.fields.map(([label,value]) => <div key={label}><dt><strong>{label}</strong></dt><dd>{value}</dd></div>)}</dl> : <p role="status">Cargando movimiento…</p>}
+      </MovementDetailDialog>}
       {section === "agent" && (
         <section className="panel">
           <div className="agent-heading">

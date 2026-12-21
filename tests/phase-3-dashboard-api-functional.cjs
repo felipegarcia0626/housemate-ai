@@ -70,7 +70,7 @@ const members = [
     household_id: householdEmpty,
     user_id: userEmptyHousehold,
   },
-];
+].map((member) => ({ ...member, status: "ACTIVE" }));
 
 const incomes = [
   {
@@ -250,6 +250,10 @@ function createLoader(runtime, overrides = new Map()) {
         return {
           createServerClient: () => ({
             auth: { getUser: async () => runtime.authResponse },
+            rpc: async (name, args) => {
+              runtime.operations.push({type:"authRpc",name,args});
+              return { data: { income:"100.00", expense:"50.00", result:"50.00", expense_count:5001, by_day:[{day:"2026-08-01",kind:"expense",amount:"50.00",count:5001}], by_category:[], member_income:[], members:[], total_assigned:"50.00", expenses_without_distribution:0 }, error:null };
+            },
           }),
         };
       }
@@ -257,6 +261,7 @@ function createLoader(runtime, overrides = new Map()) {
         return {
           cookies: async () => ({
             getAll: () => [],
+            get: () => undefined,
             set: () => undefined,
           }),
         };
@@ -285,7 +290,7 @@ function createLoader(runtime, overrides = new Map()) {
 }
 
 function authResponse(id) {
-  return { data: { user: { id } }, error: null };
+  return { data: { user: { id, email: "fixture@example.test", email_confirmed_at: "2026-01-01T00:00:00Z" } }, error: null };
 }
 
 async function readJson(response) {
@@ -524,6 +529,18 @@ async function main() {
       ),
     );
     console.log("PASS Dashboard forwards inclusive from/to filters");
+    runtime.operations.length = 0;
+    const aggregate = await route.GET(new Request("http://localhost/api/dashboard/summary?from=2026-08-01&to=2026-08-10&aggregate=1"));
+    assert.equal(aggregate.status, 200);
+    const report = (await readJson(aggregate)).data;
+    assert.equal(report.by_day[0].count, 5001);
+    assert.equal(report.expense, "50.00");
+    assert.ok(runtime.operations.some((operation) => operation.type === "authRpc" &&
+      operation.name === "fn_household_dashboard_aggregate" && operation.args.p_household_id === householdA &&
+      operation.args.p_from === "2026-08-01" && operation.args.p_to === "2026-08-10"));
+    assert.equal((await route.GET(new Request("http://localhost/api/dashboard/summary?aggregate=1"))).status, 422);
+    assert.equal((await route.GET(new Request("http://localhost/api/dashboard/summary?aggregate=2"))).status, 422);
+    console.log("PASS aggregate report uses authenticated RPC, exact decimal DTO, date and count contract");
 
     for (const url of ["?from=2026-08-01", "?to=2026-08-10"]) {
       const partial = await route.GET(

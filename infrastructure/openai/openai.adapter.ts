@@ -1,4 +1,7 @@
 type ExpenseReadFilters = {
+  originName?: string;
+  search?: string;
+  categoryName?: string;
   from?: string;
   to?: string;
   categoryId?: string;
@@ -9,6 +12,9 @@ type ExpenseReadFilters = {
 };
 
 type IncomeReadFilters = {
+  originName?: string;
+  search?: string;
+  categoryName?: string;
   from?: string;
   to?: string;
   memberId?: string;
@@ -27,6 +33,7 @@ export type CorrectionInterpretation = {
 export type ExpenseInterpretation =
   | {
       kind: "AMBIGUOUS_MOVEMENT";
+      targetHouseholdName?: string;
       amount: string | null;
       date: string | null;
       merchant: string | null;
@@ -39,6 +46,7 @@ export type ExpenseInterpretation =
     }
   | {
       kind: "CREATE_EXPENSE";
+      targetHouseholdName?: string;
       merchant: string | null;
       description: string | null;
       totalAmount: string | null;
@@ -51,6 +59,7 @@ export type ExpenseInterpretation =
     }
   | {
       kind: "CREATE_INCOME";
+      targetHouseholdName?: string;
       amount: string | null;
       incomeDate: string | null;
       description: string | null;
@@ -64,7 +73,7 @@ export type ExpenseInterpretation =
       kind: "GET_INCOMES";
       filters: IncomeReadFilters;
     }
-  | { kind: "GET_BALANCE" }
+  | { kind: "GET_BALANCE"; filters?: ExpenseReadFilters }
   | { kind: "GET_CATEGORIES" }
   | { kind: "GET_SHARING_RULES" }
   | { kind: "UNSUPPORTED" };
@@ -89,7 +98,7 @@ const periodFinancialTool = {
   type: "function",
   name: "get_period_financial_summary",
   description:
-    "Summarize the authenticated household's retrieved and validated income, confirmed expenses and net amount for an inclusive period of at most 366 days. Set categoryLevel to null and categoryName to null for financial totals only. Set categoryLevel to MACRO or MICRO to include a category ranking or exact category amount in the same expense read. The separately paginated reads are not a transactional snapshot. Use for period financial summaries, never for creating or changing records.",
+    "Summarize the selected perspective's income, confirmed expenses and net amount for an inclusive period of at most 366 days. Set categoryLevel to null and categoryName to null for financial totals only. Set categoryLevel to MACRO or MICRO to include a category ranking or exact category amount in the same expense read. The separately paginated reads are not a transactional snapshot. Use for period financial summaries, never for creating or changing records.",
   strict: true,
   parameters: {
     type: "object",
@@ -97,17 +106,18 @@ const periodFinancialTool = {
     properties: {
       from: { type: "string", description: "Inclusive start date, YYYY-MM-DD" },
       to: { type: "string", description: "Inclusive end date, YYYY-MM-DD" },
+      originName: { type: ["string", "null"], description: "Explicit household of origin for personal queries only; otherwise null." },
       categoryLevel: {
         type: ["string", "null"],
         enum: ["MACRO", "MICRO", null],
         description: "Null for totals only; otherwise the requested expense category level.",
       },
-      categoryName: {
+categoryName: {
         type: ["string", "null"],
         description: "Null for the full category ranking, or an exact category name.",
       },
     },
-    required: ["from", "to", "categoryLevel", "categoryName"],
+    required: ["from", "to", "categoryLevel", "categoryName", "originName"],
   },
 } as const;
 
@@ -131,9 +141,10 @@ const periodExpenseCategoryTool = {
       from: { type: "string", description: "Inclusive start date, YYYY-MM-DD" },
       to: { type: "string", description: "Inclusive end date, YYYY-MM-DD" },
       level: { type: "string", enum: ["MACRO", "MICRO"] },
+      originName: { type: ["string", "null"], description: "Explicit household of origin for personal queries only; otherwise null." },
       categoryName: { type: ["string", "null"] },
     },
-    required: ["from", "to", "level", "categoryName"],
+    required: ["from", "to", "level", "categoryName", "originName"],
   },
 } as const;
 
@@ -226,6 +237,7 @@ const responseSchema = {
         "UNSUPPORTED",
       ],
     },
+    targetHouseholdName: { type: ["string", "null"] },
     merchant: { type: ["string", "null"] },
     description: { type: ["string", "null"] },
     totalAmount: { type: ["string", "null"] },
@@ -261,20 +273,26 @@ const responseSchema = {
       type: ["object", "null"],
       additionalProperties: false,
       properties: {
+        originName: { type: ["string", "null"] },
+        search: { type: ["string", "null"] },
+        categoryName: { type: ["string", "null"] },
         from: { type: ["string", "null"] },
         to: { type: ["string", "null"] },
         categoryId: { type: ["string", "null"] },
         memberId: { type: ["string", "null"] },
-        merchant: { type: ["string", "null"] },
+    merchant: { type: ["string", "null"] },
         minAmount: { type: ["number", "null"] },
         maxAmount: { type: ["number", "null"] },
       },
       required: [
+        "originName",
+        "search",
+        "categoryName",
         "from",
         "to",
         "categoryId",
         "memberId",
-        "merchant",
+    "merchant",
         "minAmount",
         "maxAmount",
       ],
@@ -282,6 +300,7 @@ const responseSchema = {
   },
   required: [
     "kind",
+    "targetHouseholdName",
     "merchant",
     "description",
     "totalAmount",
@@ -358,7 +377,7 @@ names another household member as the payer, return paidBySelf=false and
 preserve that person's display name in paidByMemberName. Return
 paidBySelf=null and paidByMemberName=null when no payer is specified. Never
 invent a member name. Read filters must use only the fields available in the
-corresponding intent. Never return household, actor,
+corresponding intent. For personal read queries only, extract an explicitly named household of origin into originName, the description query into search, and an explicit category name into categoryName; use null otherwise. Never invent an identifier. For a new write, only return the explicit requested destination name in targetHouseholdName; otherwise null. Never return household identifier, actor,
 createdBy, source, member ids, or any persistence fields. For an explicitly
 requested split, return splitInstructions using SELF or NAME and percentages
 as decimal strings; use equalShare=true only when equal sharing is explicit.
@@ -490,6 +509,9 @@ function nullableFilterValue<T extends string | number>(
 function parseFilters(value: unknown): ExpenseReadFilters {
   if (!isRecord(value)) throw new OpenAIAdapterError();
   return {
+    ...(typeof value.originName === "string" ? { originName: value.originName } : {}),
+    ...(typeof value.search === "string" ? { search: value.search } : {}),
+    ...(typeof value.categoryName === "string" ? { categoryName: value.categoryName } : {}),
     from: nullableFilterValue(value, "from", isNullableString),
     to: nullableFilterValue(value, "to", isNullableString),
     categoryId: nullableFilterValue(value, "categoryId", isNullableString),
@@ -550,6 +572,7 @@ function parseInterpretation(value: unknown): ParsedInterpretation {
     }
     return {
       kind: "AMBIGUOUS_MOVEMENT",
+      ...(typeof value.targetHouseholdName === "string" ? { targetHouseholdName: value.targetHouseholdName } : {}),
       amount,
       date: value.date,
       merchant: value.merchant,
@@ -573,6 +596,7 @@ function parseInterpretation(value: unknown): ParsedInterpretation {
     }
     return {
       kind: "CREATE_INCOME",
+      ...(typeof value.targetHouseholdName === "string" ? { targetHouseholdName: value.targetHouseholdName } : {}),
       amount: value.amount,
       incomeDate: value.incomeDate,
       description:
@@ -593,13 +617,22 @@ function parseInterpretation(value: unknown): ParsedInterpretation {
           to: filters.to,
           memberId: filters.memberId,
           categoryId: filters.categoryId,
+          ...(filters.originName ? { originName: filters.originName } : {}),
+          ...(filters.search ? { search: filters.search } : {}),
+          ...(filters.categoryName ? { categoryName: filters.categoryName } : {}),
         },
       };
     }
     return { kind: value.kind, filters };
   }
+  if (value.kind === "GET_BALANCE") {
+    if (value.filters == null) return { kind: value.kind };
+    const filters = parseFilters(value.filters);
+    return Object.values(filters).some((field) => field !== undefined)
+      ? { kind: value.kind, filters }
+      : { kind: value.kind };
+  }
   if (
-    value.kind === "GET_BALANCE" ||
     value.kind === "GET_CATEGORIES" ||
     value.kind === "GET_SHARING_RULES"
   ) {
@@ -619,6 +652,7 @@ function parseInterpretation(value: unknown): ParsedInterpretation {
   }
   return {
     kind: "CREATE_EXPENSE",
+      ...(typeof value.targetHouseholdName === "string" ? { targetHouseholdName: value.targetHouseholdName } : {}),
     merchant: value.merchant,
     description: value.description,
     totalAmount: value.totalAmount,
@@ -633,6 +667,7 @@ function parseInterpretation(value: unknown): ParsedInterpretation {
 
 export async function interpretExpenseMessage(
   message: string,
+  personal = false,
 ): Promise<ExpenseInterpretation | PeriodFinancialToolCall | PeriodExpenseCategoryToolCall> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || message.length > 2000) {
@@ -663,7 +698,7 @@ export async function interpretExpenseMessage(
             content: [
               {
                 type: "input_text",
-                text: `${systemPrompt}\nCurrent date: ${currentDate}.`,
+                text: `${systemPrompt}\nCurrent date: ${currentDate}.\nSelected perspective: ${personal ? "personal consolidated (writes to the individual household)" : "collective household; leave personal-only filters null"}.`,
               },
             ],
           },

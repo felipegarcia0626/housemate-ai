@@ -45,7 +45,7 @@ safeEnvironment.E2E_ALLOW_AUTH_USER_CREATE = "0";
 
 module.exports = defineConfig({
   testDir: "./tests/e2e",
-  testMatch: ["**/expenses.editor.spec.cjs", "**/notifications.mocked.spec.cjs", "**/whatsapp-link.mocked.spec.cjs"],
+  testMatch: ["**/expenses.editor.spec.cjs", "**/notifications.mocked.spec.cjs", "**/whatsapp-link.mocked.spec.cjs", "**/personal-finances.mocked.spec.cjs"],
   fullyParallel: false,
   workers: 1,
   retries: 0,

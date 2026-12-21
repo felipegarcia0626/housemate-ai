@@ -29,6 +29,7 @@ const context = {
   actorMemberId: "57000000-0000-4000-8000-000000000011",
   conversationKey: "web:57000000-0000-4000-8000-000000000001:57000000-0000-4000-8000-000000000011",
   source: "WEB",
+  personal: false, householdName: "Casa",
 };
 const calls = [];
 let conversationResult = {
@@ -37,6 +38,7 @@ let conversationResult = {
   data: [],
 };
 let conversationError = null;
+let personalPerspective = false;
 let authError = null;
 let authenticated = {
   authUserId: "67000000-0000-4000-8000-000000000001",
@@ -94,6 +96,7 @@ const overrides = new Map([
   [
     path.resolve(authServiceModule),
     {
+      resolveAgentWebPerspective: async () => ({ personal: personalPerspective, householdName: personalPerspective ? "Mis finanzas" : "Casa" }),
       resolveAuthenticatedContext: async () => {
         if (authError) throw authError;
         return authenticated;
@@ -160,6 +163,7 @@ async function main() {
       actorMemberId: context.actorMemberId,
       conversationKey: context.conversationKey,
       source: "WEB",
+  personal: false, householdName: "Casa",
     },
     input: { message: "¿Cuánto gastamos?" },
   });
@@ -206,6 +210,12 @@ async function main() {
     message: "Registra 50000 de supermercado",
   });
   console.log("PASS client context fields are ignored");
+  personalPerspective = true;
+  const personalProposal = await route.POST(jsonRequest(JSON.stringify({message:"Registra",personal:false,householdName:"Otro"})));
+  assert.equal(personalProposal.status,200);
+  assert.equal(calls.at(-1).context.personal,true);
+  assert.equal((await json(personalProposal)).data.destinationHousehold,"Mis finanzas");
+  personalPerspective = false;
 
   const repeated = await route.POST(
     jsonRequest(JSON.stringify({ message: "Otra consulta" })),

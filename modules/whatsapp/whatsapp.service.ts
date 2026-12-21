@@ -472,6 +472,7 @@ function renderAgentResult(
     case "CLARIFICATION_REQUIRED":
       return result.message || "Necesito más información para continuar.";
     case "READ_RESULT":
+      if (result.operation === "GET_PERSONAL_FINANCES") return result.message ?? "No pude completar la consulta personal.";
       if (result.operation === "GET_PERIOD_FINANCIAL_SUMMARY") {
         return result.message ?? "No pude completar la consulta del período.";
       }
@@ -619,6 +620,8 @@ function createAgentContext(
     actorMemberId: household.memberId,
     conversationKey: `whatsapp:${message.phoneNumberId}:${message.sender}`,
     source: "WHATSAPP",
+    personal: household.individual === true,
+    householdName: household.householdName,
     whatsappExecution: {
       event: message.event,
       userId: lease.userId,
@@ -875,8 +878,9 @@ async function answerSelectionMessage(
   }
 
   if (activeSelected) return false;
-  if (households.length === 1) {
-    const only = households[0];
+  const individual = households.find((household) => household.individual === true);
+  if (individual || households.length === 1) {
+    const only = individual ?? households[0];
     const saved = await transitionWhatsAppHouseholdContext(
       lease,
       message.phoneNumberId,
@@ -939,7 +943,9 @@ async function processWithSelectedHousehold(
     }
   }
   await context.whatsappExecution.assertCurrent();
-  await sendWhatsAppReply(message, renderAgentResult(result, labels), true);
+  const destination = context.personal && ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
+    ? `Destino: ${household.householdName}\n` : "";
+  await sendWhatsAppReply(message, destination + renderAgentResult(result, labels), true);
 }
 
 function eventFingerprintInput(message: WhatsAppTextMessage) {

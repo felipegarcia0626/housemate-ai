@@ -223,6 +223,10 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const context = await resolveAuthenticatedContext();
+    const expectedHousehold = request.headers.get("X-HouseMate-Expected-Household");
+    if (expectedHousehold && expectedHousehold !== context.householdId) {
+      return Response.json({ error: { code: "HOUSEHOLD_CHANGED", message: "El hogar activo cambió. Vuelve a abrir el formulario." } }, { status: 409 });
+    }
 
     const income = await createIncome(
       { ...context, actorMemberId: context.memberId },
