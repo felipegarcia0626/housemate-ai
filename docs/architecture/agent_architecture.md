@@ -1087,3 +1087,9 @@ El contexto financiero controlado identifica el hogar individual mediante su aso
 ### Precisión de consultas (C4.3.1)
 
 Agent conserva la intención de gasto, ingreso o resultado económico al presentar el resumen de un período. Las expresiones temporales relativas inequívocas se resuelven en el servidor en America/Bogota, con semanas lunes–domingo e intervalos inclusivos; las fechas históricas explícitas conservan su alcance. Los nombres de categoría se normalizan y su nivel se resuelve de manera determinista con la taxonomía autorizada o las agrupaciones personales activas e históricas, respetando una especificación explícita de nivel. Una coincidencia ambigua requiere aclaración. Los importes siguen siendo calculados por las consultas existentes. Las consultas personales con nombre de categoría requieren dos agrupaciones autorizadas y la consulta filtrada, más el catálogo aplicable; no añaden llamadas al modelo.
+
+### Vigencia de integraciones (H0)
+
+El adaptador de Agent utiliza `gpt-6-luna` en la API Responses, con `reasoning.effort = none`, manteniendo los contratos de herramientas y las decisiones deterministas de C4.3.1. El adaptador de extracción de recibos existente utiliza el mismo modelo. El adaptador WhatsApp utiliza Graph API `v25.0` y conserva el contrato de mensajes, la verificación de firma, la identidad y el flujo de confirmación. Zod `4.6.7` se declara como dependencia directa.
+
+Referencias oficiales: [retiros OpenAI](https://developers.openai.com/api/docs/deprecations), [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [versiones Graph](https://developers.facebook.com/docs/graph-api/changelog/versions), [aviso Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
