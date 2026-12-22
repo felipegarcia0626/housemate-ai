@@ -1544,3 +1544,7 @@ usa el mismo contexto de household autenticado. Ambas fechas son obligatorias pa
 ### Extensión C3.5 de POST /api/agent
 
 En contexto individual, `READ_RESULT.operation = GET_PERSONAL_FINANCES`; `data` contiene `income`, `expense`, `result` como decimal exacto textual, `income_count`, `expense_count`, `by_category`, `by_household` e `items` (hasta seis movimientos recientes con origen, fecha, descripción, categoría, monto propio e indicador histórico). La respuesta incluye `message` con perspectiva y resultados. Las respuestas de propuesta/confirmación personal pueden incluir `destinationHousehold` con el nombre del hogar controlado. No se modifica la forma de solicitud, el contrato de propuesta ni la autorización de las vistas compartidas.
+
+### H0.1.1 — Presentación de propuestas
+
+`POST /api/agent` incluye `destinationHousehold` para propuestas nuevas, actualizadas y confirmaciones en hogares individuales y compartidos. El nombre procede del contexto autorizado del servidor. Los gastos presentan `payload.expense.splits` como pares de `householdMemberId` y porcentaje persistido; Web y WhatsApp calculan para presentar los importes con el calculador compartido de distribuciones, preservando el reparto exacto en centavos. Los ingresos no tienen reparto. La captura de fecha y distribución incompleta utiliza la respuesta de aclaración existente, sin crear un movimiento ni alterar el destino.

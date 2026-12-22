@@ -121,11 +121,19 @@ const cases = [
     (value) => value.kind === "AMBIGUOUS_MOVEMENT",
   ],
 ];
+const captureOnly = process.argv.includes("--h011");
+const captureCases = [
+  ["ambiguous-payment", "Quiero registrar un gasto de 50.000 en alimentación, pagado 50/50", false, value => value.kind === "CREATE_EXPENSE" && value.splitRequested === true && value.totalAmount?.replace(/[^0-9]/g, "") === "50000"],
+  ["equal-ratio", "Quiero registrar un gasto de 50.000 en alimentación, reparto 50/50", false, value => value.kind === "CREATE_EXPENSE" && value.splitRequested === true && value.totalAmount?.replace(/[^0-9]/g, "") === "50000"],
+  ["macro-no-date", "Quiero registrar un gasto de 50.000 en alimentación", false, value => value.kind === "CREATE_EXPENSE" && value.expenseDate === null && value.categoryName?.toLowerCase() === "alimentación"],
+  ["named-split", "Gasté 50000 en supermercado, pagó Ana, reparto yo 70% y Ana 30%", false, value => value.kind === "CREATE_EXPENSE" && value.paidByMemberName?.toLowerCase() === "ana" && value.splitRequested && value.splitInstructions?.length === 2],
+  ["income-no-date", "Recibí 500000 pesos de salario", true, value => value.kind === "CREATE_INCOME" && value.incomeDate === null && value.amount?.replace(/[^0-9]/g, "") === "500000"],
+];
 (async () => {
   let failures = 0;
-  for (const useBaseline of [false, true]) {
+  for (const useBaseline of captureOnly ? [false] : [false, true]) {
     baseline = useBaseline;
-    for (const [label, message, personal, check] of cases) {
+    for (const [label, message, personal, check] of captureOnly ? captureCases : cases) {
       try {
         const result = await adapter.interpretExpenseMessage(message, personal);
         const pass = Boolean(check(result));

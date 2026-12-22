@@ -147,6 +147,8 @@ const memberA = "42000000-0000-4000-8000-000000000011";
 const memberB = "42000000-0000-4000-8000-000000000012";
 const memberC = "42000000-0000-4000-8000-000000000014";
 
+const bogotaDate = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
 const contextA = {
   householdId: householdA,
   actorMemberId: memberA,
@@ -1516,6 +1518,7 @@ async function main() {
       return [{ id: "rule-1", name: "Equal", type: "PERCENTAGE", splits: [] }];
     },
   };
+  let h011SingleMember = false;
   const fakeHouseholdMemberService = {
     async listHouseholdMembers(context) {
       operations.push({ type: "household-member-read", context });
@@ -1524,6 +1527,7 @@ async function main() {
           { id: memberA, displayName: "Felipe" },
           { id: memberB, displayName: "Alejandra" },
         ];
+        if (h011SingleMember) return members.slice(0, 1);
         if (ambiguousMemberNames) {
           members.push({
             id: "42000000-0000-4000-8000-000000000013",
@@ -1583,6 +1587,89 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
+  if (process.argv.includes("--h011")) {
+    const clock = new Date("2026-12-22T01:46:00Z");
+    const later = new Date("2026-12-22T06:00:00Z");
+    includeMarketCategory = true;
+    const expense = { kind: "CREATE_EXPENSE", totalAmount: "50000", expenseDate: null, categoryName: "Supermercado", paidBySelf: null, paidByMemberName: null, merchant: null, description: null, splitRequested: false, splitInstructions: null };
+    for (const source of ["WEB", "WHATSAPP"]) {
+      const context = (key) => {
+        const base = { ...contextA, source, householdName: "Familia", conversationKey: `H011-${source}-${key}` };
+        return source === "WHATSAPP" ? withWhatsAppExecution(base) : base;
+      };
+      const ask = (ctx, message, interpretation = expense, now = clock) => conversation.processAgentMessage(ctx, { message }, async () => ({ ...interpretation }), now);
+      const before = createdExpenses.length;
+      const shared = context("shared");
+      const initial = await ask(shared, "Quiero registrar un gasto de 50.000 en alimentación");
+      assert.deepEqual(initial.missingFields, ["splits"]);
+      const storedDraft = categoryDrafts.find((row) => row.conversation_key === shared.conversationKey);
+      assert.equal(storedDraft.payload.date, "2026-12-21");
+      assert.equal(storedDraft.payload.categoryName, "Alimentación");
+      const afterSplit = await ask(shared, "50/50", expense, later);
+      assert.deepEqual(afterSplit.missingFields, ["categoryId"]);
+      const proposal = await ask(shared, "1", expense, later);
+      assert.equal(proposal.type, "PROPOSAL_CREATED");
+      assert.equal(proposal.payload.expense.expenseDate, "2026-12-21");
+      assert.equal(proposal.payload.expense.paidByMemberId, memberA);
+      assert.deepEqual(proposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }]);
+      assert.equal(createdExpenses.length, before);
+      await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
+      await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
+      assert.equal(createdExpenses.length, before + 1);
+      const ambiguous = context("ambiguous");
+      const clarification = await ask(ambiguous, "Quiero registrar un gasto de 50.000 en alimentación, pagado 50/50");
+      assert.match(clarification.message, /un solo pagador/);
+      const payerClarified = await ask(ambiguous, "yo");
+      assert.deepEqual(payerClarified.missingFields, ["splits"]);
+      const distributionClarified = await ask(ambiguous, "50/50");
+      assert.deepEqual(distributionClarified.missingFields, ["categoryId"]);
+      const canceledCapture = await ask(ambiguous, "cancelar");
+      assert.equal(canceledCapture.type, "REJECTED");
+      const named = context("different-payer");
+      const namedProposal = await ask(named, "Gasté 50.000 en Supermercado, pagó Alejandra, todo para mí", { ...expense, paidBySelf: false, paidByMemberName: "Alejandra" });
+      assert.equal(namedProposal.type, "PROPOSAL_CREATED", JSON.stringify(namedProposal));
+      assert.equal(namedProposal.payload.expense.paidByMemberId, memberB);
+      assert.deepEqual(namedProposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 100 }]);
+      await ask(named, "cancelar");
+      const ratio = await ask(context("ratio"), "Gasté 50.000 en Supermercado ayer, reparto 50/50");
+      assert.equal(ratio.type, "PROPOSAL_CREATED", JSON.stringify(ratio));
+      assert.equal(ratio.payload.expense.expenseDate, "2026-12-20");
+      const asymmetric = await ask(context("asymmetric"), "Gasté 50.000 en Supermercado, reparto 70/30");
+      assert.deepEqual(asymmetric.missingFields, ["splits"]);
+      const explicitAsymmetric = await ask(context("explicit-asymmetric"), "Gasté 50.000 en Supermercado, yo 70% y Alejandra 30%", { ...expense, splitRequested: true, splitInstructions: [{ participant: "SELF", name: null, percentage: "70", equalShare: false }, { participant: "NAME", name: "Alejandra", percentage: "30", equalShare: false }] });
+      assert.equal(explicitAsymmetric.type, "PROPOSAL_CREATED");
+      assert.deepEqual(explicitAsymmetric.payload.expense.splits, [{ householdMemberId: memberA, percentage: 70 }, { householdMemberId: memberB, percentage: 30 }]);
+      normalizedMemberNames = true;
+      const three = await ask(context("three-members"), "Gasté 50.000 en Supermercado, reparto 50/50");
+      assert.deepEqual(three.missingFields, ["splits"]);
+      normalizedMemberNames = false;
+      h011SingleMember = true;
+      const individual = { ...context("individual"), personal: true, householdName: "Mis finanzas" };
+      const individualProposal = await ask(individual, "Gasté 50.000 en Supermercado");
+      assert.equal(individualProposal.type, "PROPOSAL_CREATED");
+      assert.deepEqual(individualProposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 100 }]);
+      const incompatibleIndividual = { ...context("individual-incompatible"), personal: true, householdName: "Mis finanzas" };
+      const incompatible = await ask(incompatibleIndividual, "Gasté 50.000 en Supermercado, a medias");
+      assert.deepEqual(incompatible.missingFields, ["splits"]);
+      assert.match(incompatible.message, /100%/);
+      const singleShared = await ask(context("single-shared"), "Gasté 50.000 en Supermercado");
+      assert.equal(singleShared.type, "PROPOSAL_CREATED");
+      assert.deepEqual(singleShared.payload.expense.splits, [{ householdMemberId: memberA, percentage: 100 }]);
+      h011SingleMember = false;
+      const explicitDate = await ask(context("invalid-date"), "Gasté 50.000 en Supermercado el 31/02/2026, todo para mí", { ...expense, expenseDate: "2026-02-28" });
+      assert.deepEqual(explicitDate.missingFields, ["expenseDate"]);
+      const validDate = await ask(context("valid-date"), "Gasté 50.000 en Supermercado el 3/9/2026, todo para mí", { ...expense, expenseDate: "2023-12-22" });
+      assert.equal(validDate.type, "PROPOSAL_CREATED");
+      assert.equal(validDate.payload.expense.expenseDate, "2026-09-03");
+      const income = await ask(context("income"), "Recibí 50000 de sueldo mensual", { kind: "CREATE_INCOME", amount: "50000", incomeDate: "2023-12-01", description: "Sueldo mensual", categoryName: "Sueldo mensual" });
+      assert.equal(income.type, "PROPOSAL_CREATED");
+      assert.equal(income.payload.income.incomeDate, "2026-12-21");
+      const { proposalDistributionLines } = load(path.join(root, "modules/agent/agent-presentation.ts"));
+      assert.deepEqual(proposalDistributionLines(50000, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }], (id) => id === memberA ? "Felipe" : "Alejandra"), ["Reparto: distribución económica", "- Felipe: 50.00% · $ 25.000", "- Alejandra: 50.00% · $ 25.000"]);
+      console.log(`PASS H0.1.1 ${source}: capture, clock, distribution, category, payer and confirmation`);
+    }
+    return;
+  }
   const operationsBeforeStaleWhatsAppGuard = operations.length;
   const interpreterCallsBeforeStaleWhatsAppGuard = interpreterCalls;
   await expectAgentError(
@@ -1698,6 +1785,10 @@ async function main() {
   }
   async function finishRequiredCategory(context, result, macro, micro) {
     assert.equal(result.type, "CLARIFICATION_REQUIRED");
+    if (result.missingFields?.includes("splits")) {
+      result = await conversation.processAgentMessage(context, { message: "todo para mí" });
+      if (result.type === "PROPOSAL_CREATED") return result;
+    }
     assert.deepEqual(result.missingFields, ["categoryId"]);
     if (/¿Lo clasifico como/.test(result.message)) {
       return conversation.processAgentMessage(context, { message: "sí" });
@@ -1951,7 +2042,7 @@ async function main() {
             "Recibí un ingreso de 357000 por concepto de Subsidio Sismo el 03/09/2026",
         },
       );
-      assert.deepEqual(result.missingFields, ["amount", "incomeDate"]);
+      assert.deepEqual(result.missingFields, ["amount"]);
     });
     const missingNormalizationEvent = missingDiagnosticLogs.find(
       ([label, event]) =>
@@ -1964,7 +2055,7 @@ async function main() {
       source: "WEB",
       conversationKeyPresent: true,
       amountStatus: "missing",
-      dateStatus: "missing",
+      dateStatus: "normalized",
     });
     const missingFieldsEvent = missingDiagnosticLogs.find(
       ([label, event]) =>
@@ -1973,7 +2064,6 @@ async function main() {
     );
     assert.deepEqual(missingFieldsEvent[1].missingFields, [
       "amount",
-      "incomeDate",
     ]);
     assert.equal(missingFieldsEvent[1].draftStatus, "AWAITING_DETAILS");
     const missingDraftEvent = missingDiagnosticLogs.find(
@@ -1982,7 +2072,7 @@ async function main() {
         event?.stage === "draft_persisted",
     );
     assert.equal(missingDraftEvent[1].amountPresent, false);
-    assert.equal(missingDraftEvent[1].datePresent, false);
+    assert.equal(missingDraftEvent[1].datePresent, true);
     assert.equal(missingDraftEvent[1].descriptionPresent, true);
     assert.equal(missingDraftEvent[1].categoryPresent, false);
     const missingLogsText = JSON.stringify(missingDiagnosticLogs);
@@ -3059,7 +3149,7 @@ async function main() {
   );
   console.log("PASS terminal confirmation retry preserves context isolation");
 
-  const defaultExpenseDate = new Date().toISOString().slice(0, 10);
+  const defaultExpenseDate = bogotaDate();
   mockInterpretation = {
     kind: "CREATE_EXPENSE",
     merchant: "Carulla",
@@ -3277,6 +3367,9 @@ async function main() {
     { message: "Alejandra pagó 100 de mercado, categoría Household" },
   );
   assert.equal(payerCategoryClarification.type, "CLARIFICATION_REQUIRED");
+  assert.deepEqual(payerCategoryClarification.missingFields, ["splits"]);
+  const payerCategoryAfterSplit = await conversation.processAgentMessage(payerCategoryContext, { message: "todo para mí" });
+  assert.deepEqual(payerCategoryAfterSplit.missingFields, ["categoryId"]);
   const payerDraft = categoryDrafts.find(
     (row) => row.conversation_key === payerCategoryContext.conversationKey,
   );
@@ -3338,7 +3431,7 @@ async function main() {
   const beforeCategoryProposalCount = proposals.length;
   const categoryClarificationResult = await conversation.processAgentMessage(
     categoryContext,
-    { message: "Registra un gasto de 10000 pesos en Carulla, categoría Household" },
+    { message: "Registra un gasto de 10000 pesos en Carulla, categoría Household, todo para mí" },
   );
   assert.equal(categoryClarificationResult.type, "CLARIFICATION_REQUIRED");
   assert.equal(operations.at(-1).type, "category-hierarchical-read");
@@ -3424,7 +3517,7 @@ async function main() {
   const categoryCreationStartCategories = createdAgentCategories.length;
   const unknownCategory = await conversation.processAgentMessage(
     categoryCreationExpenseContext,
-    { message: "Gasté 120000 en veterinaria" },
+    { message: "Gasté 120000 en veterinaria, todo para mí" },
   );
   assert.equal(unknownCategory.type, "CLARIFICATION_REQUIRED");
   assert.equal(createdAgentCategories.length, categoryCreationStartCategories);
@@ -3551,7 +3644,7 @@ async function main() {
   const categoriesBeforeRetryConfirmation = createdAgentCategories.length;
   const retryProposal = await conversation.processAgentMessage(
     categoryCreationRetryContext,
-    { message: "Gasté 30000 en veterinaria" },
+    { message: "Gasté 30000 en veterinaria, todo para mí" },
   );
   assert.equal(retryProposal.type, "PROPOSAL_CREATED");
   assert.equal(
@@ -3583,7 +3676,7 @@ async function main() {
   const rejectStartCategories = createdAgentCategories.length;
   const rejectStartProposals = proposals.length;
   await conversation.processAgentMessage(categoryCreationRejectContext, {
-    message: "Gasté 25000 en peluqueria",
+    message: "Gasté 25000 en peluqueria, todo para mí",
   });
   const rejectMacro = await conversation.processAgentMessage(
     categoryCreationRejectContext,
@@ -3619,7 +3712,7 @@ async function main() {
   }
   const protectedFinancialMessage = await conversation.processAgentMessage(
     categoryCreationRejectContext,
-    { message: "Gasté 50000 en Carulla" },
+    { message: "Gasté 50000 en Carulla, todo para mí" },
     async () => {
       throw new Error("OpenAI must not receive a financial message while category creation is pending");
     },
@@ -3673,7 +3766,7 @@ async function main() {
   const expenseDetailsUnknownCategoryStartExpenses = createdExpenses.length;
   const expenseDetailsUnknownCategory = await conversation.processAgentMessage(
     expenseDetailsUnknownCategoryContext,
-    { message: "Gasté algo" },
+    { message: "Gasté algo el 31/02/2026, todo para mí" },
   );
   assert.deepEqual(expenseDetailsUnknownCategory.missingFields, [
     "totalAmount",
@@ -3846,7 +3939,7 @@ async function main() {
     conversationKey: "agent-category-creation-inactive",
   };
   await conversation.processAgentMessage(categoryCreationFailureContext, {
-    message: "Gasté 18000 en inactiva",
+    message: "Gasté 18000 en inactiva, todo para mí",
   });
   await conversation.processAgentMessage(categoryCreationFailureContext, {
     message: "Pets",
@@ -3895,7 +3988,7 @@ async function main() {
   };
   const draftBeforeTerminalFallback = await conversation.processAgentMessage(
     terminalVsDraftContext,
-    { message: "Registra 80000 en New Draft Market, categoría Household" },
+    { message: "Registra 80000 en New Draft Market, categoría Household, todo para mí" },
   );
   assert.equal(draftBeforeTerminalFallback.type, "CLARIFICATION_REQUIRED");
   const terminalProposalForDraft = {
@@ -3964,7 +4057,7 @@ async function main() {
   };
   const compensationDraftStart = await conversation.processAgentMessage(
     draftCompensationContext,
-    { message: "Registra 81000 en Compensation Market, categoría Household" },
+    { message: "Registra 81000 en Compensation Market, categoría Household, todo para mí" },
   );
   assert.equal(compensationDraftStart.type, "CLARIFICATION_REQUIRED");
   const compensationMacro = await conversation.processAgentMessage(
@@ -4029,7 +4122,7 @@ async function main() {
   };
   const creationFailureStart = await conversation.processAgentMessage(
     creationFailureContext,
-    { message: "Registra 82000 en Creation Failure Market, categoría Household" },
+    { message: "Registra 82000 en Creation Failure Market, categoría Household, todo para mí" },
   );
   assert.equal(creationFailureStart.type, "CLARIFICATION_REQUIRED");
   await conversation.processAgentMessage(creationFailureContext, {
@@ -4088,7 +4181,7 @@ async function main() {
   };
   const doubleFailureStart = await conversation.processAgentMessage(
     doubleFailureContext,
-    { message: "Registra 83000 en Double Failure Market, categoría Household" },
+    { message: "Registra 83000 en Double Failure Market, categoría Household, todo para mí" },
   );
   assert.equal(doubleFailureStart.type, "CLARIFICATION_REQUIRED");
   await conversation.processAgentMessage(doubleFailureContext, {
@@ -4168,7 +4261,7 @@ async function main() {
   };
   const restorationFailureStart = await conversation.processAgentMessage(
     restorationFailureContext,
-    { message: "Registra 84000 en Restoration Failure Market, categoría Household" },
+    { message: "Registra 84000 en Restoration Failure Market, categoría Household, todo para mí" },
   );
   assert.equal(restorationFailureStart.type, "CLARIFICATION_REQUIRED");
   await conversation.processAgentMessage(restorationFailureContext, {
@@ -4371,7 +4464,7 @@ async function main() {
   const beforeAmbiguousCategoryExpenses = createdExpenses.length;
   const ambiguousCategory = await conversation.processAgentMessage(
     ambiguousCategoryContext,
-    { message: "Registra un gasto de 10100 en Ambiguous category market" },
+    { message: "Registra un gasto de 10100 en Ambiguous category market, todo para mí" },
   );
   assert.equal(ambiguousCategory.type, "CLARIFICATION_REQUIRED");
   assert.equal(
@@ -4414,7 +4507,7 @@ async function main() {
     };
     const canonicalProposal = await conversation.processAgentMessage(
       canonicalCategoryContext,
-      { message: `Registra un gasto de 100 en ${categoryName}` },
+      { message: `Registra un gasto de 100 en ${categoryName}, todo para mí` },
     );
     assert.equal(canonicalProposal.type, "PROPOSAL_CREATED");
     const canonicalStored = proposals.find(
@@ -4451,7 +4544,7 @@ async function main() {
   const expenseWithoutCategoryWrites = createdExpenses.length;
   const expenseWithoutCategory = await conversation.processAgentMessage(
     expenseWithoutCategoryContext,
-    { message: "Gasté 25000 en una compra general" },
+    { message: "Gasté 25000 en una compra general, todo para mí" },
   );
   assert.equal(expenseWithoutCategory.type, "CLARIFICATION_REQUIRED");
   assert.equal(expenseWithoutCategory.missingFields.includes("categoryId"), true);
@@ -4508,7 +4601,7 @@ async function main() {
   const writesBeforeFlexibleExpense = createdExpenses.length;
   const suggestedFlexibleExpense = await conversation.processAgentMessage(
     flexibleExpenseContext,
-    { message: "Gasté 85 mil en mercado" },
+    { message: "Gasté 85 mil en mercado, todo para mí" },
   );
   assert.equal(suggestedFlexibleExpense.type, "CLARIFICATION_REQUIRED");
   assert.match(suggestedFlexibleExpense.message, /Alimentación → Supermercado/);
@@ -4555,7 +4648,7 @@ async function main() {
   };
   const proposedCandidate = await conversation.processAgentMessage(
     declinedCandidateContext,
-    { message: "Gasté 85 mil en mercado" },
+    { message: "Gasté 85 mil en mercado, todo para mí" },
   );
   assert.equal(proposedCandidate.type, "CLARIFICATION_REQUIRED");
   const ambiguousCandidateReply = await conversation.processAgentMessage(
@@ -4588,7 +4681,7 @@ async function main() {
   };
   const staleCandidateInitial = await conversation.processAgentMessage(
     staleCandidateContext,
-    { message: "Gasté 85 mil en mercado" },
+    { message: "Gasté 85 mil en mercado, todo para mí" },
   );
   assert.equal(staleCandidateInitial.type, "CLARIFICATION_REQUIRED");
   unavailableCategoryIds.add("category-market");
@@ -4608,7 +4701,7 @@ async function main() {
     ...contextA,
     conversationKey: "agent-cancelled-category-candidate",
   };
-  await conversation.processAgentMessage(cancelledCandidateContext, { message: "Gasté 85 mil en mercado" });
+  await conversation.processAgentMessage(cancelledCandidateContext, { message: "Gasté 85 mil en mercado, todo para mí" });
   const cancelledCandidate = await conversation.processAgentMessage(cancelledCandidateContext, { message: "cancelar" });
   assert.equal(cancelledCandidate.type, "REJECTED");
   assert.equal(proposals.some((row) => row.conversation_key === cancelledCandidateContext.conversationKey), false);
@@ -4702,7 +4795,7 @@ async function main() {
   const writesBeforeAmbiguousAmount = createdExpenses.length;
   const ambiguousAmount = await conversation.processAgentMessage(
     ambiguousAmountContext,
-    { message: "Gasté 1,000 en mercado" },
+    { message: "Gasté 1,000 en mercado, todo para mí" },
   );
   assert.equal(ambiguousAmount.type, "CLARIFICATION_REQUIRED");
   assert.equal(proposals.length, proposalsBeforeAmbiguousAmount);
@@ -4742,7 +4835,7 @@ async function main() {
   };
   const missingDraftAmount = await conversation.processAgentMessage(
     flexibleDraftContext,
-    { message: "Gasté en mercado" },
+    { message: "Gasté en mercado, todo para mí" },
   );
   assert.equal(missingDraftAmount.type, "CLARIFICATION_REQUIRED");
   const completedFlexibleDraft = await conversation.processAgentMessage(
@@ -4772,7 +4865,7 @@ async function main() {
     conversationKey: "agent-invalid-category",
   };
   await conversation.processAgentMessage(invalidCategoryContext, {
-    message: "Registra un gasto de 100 en Carulla, categoría Household",
+    message: "Registra un gasto de 100 en Carulla, categoría Household, todo para mí",
   });
   const invalidCategory = await conversation.processAgentMessage(
     invalidCategoryContext,
@@ -4795,7 +4888,7 @@ async function main() {
   });
   const cancelledDraftResult = await conversation.processAgentMessage(
     { ...contextA, conversationKey: "agent-draft-cancel" },
-    { message: "Registra un gasto de 50 en Carulla" },
+    { message: "Registra un gasto de 50 en Carulla, todo para mí" },
   );
   assert.equal(cancelledDraftResult.type, "CLARIFICATION_REQUIRED");
   const cancelledDraft = await conversation.processAgentMessage(
@@ -4821,7 +4914,7 @@ async function main() {
     conversationKey: "agent-correction-like-category-draft",
   };
   await conversation.processAgentMessage(correctionLikeCategoryContext, {
-    message: "Registra un gasto de 101 en Correction-like Category Market, categoría Household",
+    message: "Registra un gasto de 101 en Correction-like Category Market, categoría Household, todo para mí",
   });
   const correctionLikeCategory = await conversation.processAgentMessage(
     correctionLikeCategoryContext,
@@ -4848,7 +4941,7 @@ async function main() {
     conversationKey: "agent-category-isolation",
   };
   await conversation.processAgentMessage(isolatedCategoryContext, {
-    message: "Registra un gasto de 200 en Carulla, categoría Household",
+    message: "Registra un gasto de 200 en Carulla, categoría Household, todo para mí",
   });
   const otherHouseholdCategory = await conversation.processAgentMessage(
     { ...isolatedCategoryContext, householdId: householdB, actorMemberId: memberB },
@@ -4932,7 +5025,9 @@ async function main() {
     },
   );
   assert.equal(expenseOperationChoice.type, "CLARIFICATION_REQUIRED");
-  assert.deepEqual(expenseOperationChoice.missingFields, ["categoryId"]);
+  assert.deepEqual(expenseOperationChoice.missingFields, ["splits"]);
+  const distributionChoice = await conversation.processAgentMessage(ambiguousMovementContext, { message: "todo para mí" });
+  assert.deepEqual(distributionChoice.missingFields, ["categoryId"]);
   assert.equal(proposals.some((row) => row.conversation_key === ambiguousMovementContext.conversationKey), false);
   assert.equal(
     categoryDrafts.some((row) => row.id === operationDraft.id),
@@ -5154,7 +5249,7 @@ async function main() {
   assert.equal(plainDateCategorized.payload.income.categoryId, "category-income-salary");
   assert.equal(
     plainDateCategorized.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   await conversation.processAgentMessage(plainDateContext, {
     message: "no",
@@ -5371,7 +5466,7 @@ async function main() {
     conversationKey: "agent-draft-concurrency",
   };
   await conversation.processAgentMessage(concurrentDraftContext, {
-    message: "Registra 100 en Concurrency, categoría Household",
+    message: "Registra 100 en Concurrency, categoría Household, todo para mí",
   });
   const beforeConcurrentProposalCount = proposals.length;
   const concurrentResults = await Promise.allSettled([
@@ -5528,7 +5623,7 @@ async function main() {
   };
   const clarification = await conversation.processAgentMessage(
     { ...contextA, conversationKey: "agent-clarification" },
-    { message: "Pagué algo" },
+    { message: "Pagué algo, todo para mí" },
   );
   assert.equal(clarification.type, "CLARIFICATION_REQUIRED");
   assert.deepEqual(clarification.missingFields, ["totalAmount"]);
@@ -5565,7 +5660,7 @@ async function main() {
   const beforeExpenseDetailsProposals = proposals.length;
   const expenseDetailsInitial = await conversation.processAgentMessage(
     expenseDetailsContext,
-    { message: "Gasté en un restaurante" },
+    { message: "Gasté en un restaurante, todo para mí" },
   );
   assert.deepEqual(expenseDetailsInitial.missingFields, ["totalAmount"]);
   const expenseDetailsDraft = categoryDrafts.find(
@@ -5633,7 +5728,7 @@ async function main() {
   };
   const protectedInitial = await conversation.processAgentMessage(
     protectedContext,
-    { message: "Pagué 100" },
+    { message: "Pagué 100, todo para mí" },
   );
   const protectedProposal = protectedInitial.type === "CLARIFICATION_REQUIRED"
     ? await finishRequiredCategory(protectedContext, protectedInitial, "Household", "Food")
@@ -5654,7 +5749,7 @@ async function main() {
   const beforeRejectionExpenses = createdExpenses.length;
   const rejectionInitial = await conversation.processAgentMessage(
     rejectionContext,
-    { message: "Pagué 100" },
+    { message: "Pagué 100, todo para mí" },
   );
   const rejectionProposal = rejectionInitial.type === "CLARIFICATION_REQUIRED"
     ? await finishRequiredCategory(rejectionContext, rejectionInitial, "Household", "Food")
@@ -5993,7 +6088,7 @@ async function main() {
     categoryName: "Food",
   };
   const newOperation = await conversation.processAgentMessage(reviveContext, {
-    message: "Pagué 444 en New Market",
+    message: "Pagué 444 en New Market, todo para mí",
   });
   assert.equal(newOperation.type, "PROPOSAL_CREATED");
   assert.equal(createdExpenses.length, createdExpensesBeforeReviveCheck);
@@ -6063,7 +6158,7 @@ async function main() {
 
   const providerError = await conversation.processAgentMessage(
     { ...contextA, conversationKey: "agent-provider-error" },
-    { message: "Pagué 100" },
+    { message: "Pagué 100, todo para mí" },
     async () => {
       throw new Error("internal-provider-error-details");
     },
@@ -6711,7 +6806,7 @@ async function main() {
     amount: "3000000",
     incomeDate: "2026-08-16",
     description: "Salario",
-    categoryName: "Food",
+    categoryName: "Sueldo mensual",
   };
   const directIncomeContext = {
     ...contextA,
@@ -6721,7 +6816,7 @@ async function main() {
   const beforeDirectIncomeCreatedCount = createdIncomes.length;
   const directIncomeProposal = await conversation.processAgentMessage(
     directIncomeContext,
-    { message: "Recibí un salario de 3000000 el 16/08/2026" },
+    { message: "Recibí un sueldo mensual de 3000000 el 16/08/2026" },
   );
   assert.equal(directIncomeProposal.type, "PROPOSAL_CREATED");
   assert.equal(directIncomeProposal.operationType, "CREATE_INCOME");
@@ -6729,8 +6824,8 @@ async function main() {
     amount: 3000000,
     incomeDate: "2026-08-16",
     description: "Salario",
-    categoryId: "category-1",
-    categoryPath: "Household → Food",
+    categoryId: "category-income-salary",
+    categoryPath: "Salario → Sueldo mensual",
     memberId: contextA.actorMemberId,
   });
   assert.equal("householdId" in directIncomeProposal, false);
@@ -6744,7 +6839,7 @@ async function main() {
   assert.equal(directIncomeStored.payload.income.amount, 3000000);
   assert.equal(directIncomeStored.payload.income.incomeDate, "2026-08-16");
   assert.equal(directIncomeStored.payload.income.description, "Salario");
-  assert.equal(directIncomeStored.payload.income.categoryId, "category-1");
+  assert.equal(directIncomeStored.payload.income.categoryId, "category-income-salary");
   const directIncomeConfirmation = await conversation.processAgentMessage(
     directIncomeContext,
     { message: "sí" },
@@ -6840,7 +6935,7 @@ async function main() {
   assert.equal(completeSalaryMacroDraft.payload.selectedMacroId, "income-salary");
   assert.equal(
     completeSalaryMacroDraft.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(completeSalaryMacroDraft.payload.income.description, "Salario");
   await conversation.processAgentMessage(completeSalaryMacroContext, {
@@ -6909,7 +7004,7 @@ async function main() {
   assert.equal(missingIncomeDateDraft.status, "AWAITING_DETAILS");
   assert.equal(
     missingIncomeDateDraft.payload.date,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(missingIncomeDateDraft.payload.dateProvided, false);
   assert.equal(missingIncomeDateDraft.payload.description, null);
@@ -6945,7 +7040,7 @@ async function main() {
   );
   assert.equal(
     retriedIncomeDraft.payload.date,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(retriedIncomeDraft.payload.dateProvided, false);
   assert.equal(retriedIncomeDraft.payload.categoryName, "Salario");
@@ -7044,7 +7139,7 @@ async function main() {
   assert.equal(incompleteIncomeDraft.payload.amount, null);
   assert.equal(
     incompleteIncomeDraft.payload.date,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   console.log("PASS fully incomplete CREATE_INCOME remains non-financially persistent");
 
@@ -7092,7 +7187,7 @@ async function main() {
   assert.equal(incomeDetailsStoredProposal.payload.income.categoryId, "category-income-salary");
   assert.equal(
     incomeDetailsStoredProposal.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(incomeDetailsStoredProposal.payload.income.description, "salario");
   assert.equal(createdIncomes.length, beforeIncomeDetailsIncomes);
@@ -7155,7 +7250,7 @@ async function main() {
   assert.equal(multiFieldIncomeProposal.payload.income.categoryId, "category-income-salary");
   assert.equal(
     multiFieldIncomeProposal.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(multiFieldIncomeProposal.payload.income.description, "salario");
   await conversation.processAgentMessage(multiFieldIncomeContext, {
@@ -7187,7 +7282,7 @@ async function main() {
   );
   assert.equal(
     naturalIncomeDateStored.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   await conversation.processAgentMessage(naturalIncomeDateContext, {
     message: "no",
@@ -7326,7 +7421,7 @@ async function main() {
   };
   const expenseConversationalDateProposal =
     await conversation.processAgentMessage(expenseConversationalDateContext, {
-      message: "Gasté 120000 el 03/09/2026",
+      message: "Gasté 120000 el 03/09/2026, todo para mí",
     });
   const categorizedExpenseDateProposal = expenseConversationalDateProposal.type === "CLARIFICATION_REQUIRED"
     ? await finishRequiredCategory(expenseConversationalDateContext, expenseConversationalDateProposal, "Household", "Food")
@@ -7368,7 +7463,7 @@ async function main() {
       { message: phrase },
     );
     const categorizedPhraseResult = phraseResult.type === "CLARIFICATION_REQUIRED"
-      ? await finishRequiredCategory(phraseContext, phraseResult, "Household", "Food")
+      ? await finishRequiredCategory(phraseContext, phraseResult, index === 0 ? "Salario" : "Household", index === 0 ? "Sueldo mensual" : "Food")
       : phraseResult;
     assert.equal(categorizedPhraseResult.type, "PROPOSAL_CREATED");
     assert.equal(createdIncomes.length, beforePhraseIncomes);
@@ -7395,7 +7490,7 @@ async function main() {
   };
   const correctionProposal = await conversation.processAgentMessage(
     correctionContext,
-    { message: "Pagué 50000 en Éxito" },
+    { message: "Pagué 50000 en Éxito, todo para mí" },
   );
   assert.equal(correctionProposal.type, "PROPOSAL_CREATED");
   const correctionStored = proposals.find(
@@ -7548,7 +7643,7 @@ async function main() {
   };
   const rejectionCorrectionProposal = await conversation.processAgentMessage(
     rejectionCorrectionContext,
-    { message: "Pagué 25000 en Mercado" },
+    { message: "Pagué 25000 en Mercado, todo para mí" },
   );
   mockInterpretation = {
     kind: "CORRECTION",
@@ -7678,6 +7773,7 @@ async function main() {
     ...correctionDraft,
     id: "63000000-0000-4000-8000-000000000002",
     conversation_key: noPendingCorrectionContext.conversationKey,
+    payload: { ...correctionDraft.payload, splitRequested: true, splitInstructions: [{ participant: "SELF", name: null, percentage: "100", equalShare: false }] },
   };
   categoryDrafts.push(noPendingDraft);
   const beforeNoPending = {
@@ -7754,7 +7850,7 @@ async function main() {
   };
   const invalidCorrectionProposal = await conversation.processAgentMessage(
     invalidCorrectionContext,
-    { message: "Pagué 1000" },
+    { message: "Pagué 1000, todo para mí" },
   );
   const invalidCorrectionRow = proposals.find(
     (row) => row.id === invalidCorrectionProposal.proposalId,
@@ -7803,7 +7899,7 @@ async function main() {
   };
   const shortInputProposal = await conversation.processAgentMessage(
     shortInputContext,
-    { message: "Pagué 900" },
+    { message: "Pagué 900, todo para mí" },
   );
   const shortInputRow = proposals.find(
     (row) => row.id === shortInputProposal.proposalId,
@@ -7837,7 +7933,7 @@ async function main() {
   };
   const paymentVerbResult = await conversation.processAgentMessage(
     paymentVerbContext,
-    { message: "Pago 10000 en Carulla" },
+    { message: "Pago 10000 en Carulla, todo para mí" },
   );
   assert.equal(paymentVerbResult.type, "PROPOSAL_CREATED");
   assert.notEqual(paymentVerbResult.message, "No hay una propuesta activa para corregir.");
@@ -7849,7 +7945,7 @@ async function main() {
   };
   const paymentVerbPending = await conversation.processAgentMessage(
     paymentVerbPendingContext,
-    { message: "Pagué 20000 en Carulla" },
+    { message: "Pagué 20000 en Carulla, todo para mí" },
   );
   const paymentVerbPendingRow = proposals.find(
     (row) => row.id === paymentVerbPending.proposalId,
@@ -7860,7 +7956,7 @@ async function main() {
   const expensesBeforePaymentVerb = createdExpenses.length;
   const paymentVerbConflict = await expectAgentError(
     conversation.processAgentMessage(paymentVerbPendingContext, {
-      message: "Pago 10000 en Carulla",
+      message: "Pago 10000 en Carulla, todo para mí",
     }),
     "PENDING_PROPOSAL_EXISTS",
   );
@@ -7889,7 +7985,7 @@ async function main() {
   };
   const correctionPrefixProposal = await conversation.processAgentMessage(
     correctionPrefixContext,
-    { message: "Pagué 50000 en Prefix Market" },
+    { message: "Pagué 50000 en Prefix Market, todo para mí" },
   );
   const correctionPrefixBeforeExpenses = createdExpenses.length;
   const correctionPrefixCases = [
@@ -7928,9 +8024,7 @@ async function main() {
       assertPayload: (expense) =>
         assert.equal(
           expense.expenseDate,
-          new Date(Date.now() - 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10),
+          bogotaDate(new Date(Date.now() - 24 * 60 * 60 * 1000)),
         ),
     },
     {
@@ -8026,7 +8120,7 @@ async function main() {
       categoryName: "Food",
     };
     const proposal = await conversation.processAgentMessage(rejectionContext, {
-      message: "Pagué 1000 en Rejection Market",
+      message: "Pagué 1000 en Rejection Market, todo para mí",
     });
     const rejected = await conversation.processAgentMessage(rejectionContext, {
       message,
@@ -8069,9 +8163,12 @@ async function main() {
     };
     const beforeProposalCount = proposals.length;
     const beforeExpenseCount = createdExpenses.length;
-    const result = await conversation.processAgentMessage(d3Context, {
+    let result = await conversation.processAgentMessage(d3Context, {
       message,
     });
+    if (result.type === "CLARIFICATION_REQUIRED" && result.missingFields.includes("splits")) {
+      result = await conversation.processAgentMessage(d3Context, { message: "todo para mí" });
+    }
     assert.equal(result.type, expectedType);
     if (expectedType === "PROPOSAL_CREATED") {
       assert.equal(proposals.length, beforeProposalCount + 1);
@@ -8106,9 +8203,10 @@ async function main() {
     };
     const beforeProposalCount = proposals.length;
     const beforeIncomeCount = createdIncomes.length;
-    const result = await conversation.processAgentMessage(d3Context, {
+    let result = await conversation.processAgentMessage(d3Context, {
       message,
     });
+    if (result.type === "CLARIFICATION_REQUIRED") result = await finishRequiredCategory(d3Context, result, "Salario", "Sueldo mensual");
     assert.equal(result.type, "PROPOSAL_CREATED");
     assert.equal(proposals.length, beforeProposalCount + 1);
     assert.equal(createdIncomes.length, beforeIncomeCount);
@@ -8136,7 +8234,7 @@ async function main() {
       categoryName: "Food",
     };
     const proposalResult = await conversation.processAgentMessage(d3Context, {
-      message: "Pagué 71000 en Confirmation Market",
+      message: "Pagué 71000 en Confirmation Market, todo para mí",
     });
     assert.equal(proposalResult.type, "PROPOSAL_CREATED");
     const beforeExpenseCount = createdExpenses.length;
@@ -8240,7 +8338,7 @@ async function main() {
   };
   const d3CorrectionProposal = await conversation.processAgentMessage(
     d3CorrectionContext,
-    { message: "Pagué 73000 en D3 Correction Market" },
+    { message: "Pagué 73000 en D3 Correction Market, todo para mí" },
   );
   assert.equal(d3CorrectionProposal.type, "PROPOSAL_CREATED");
   const d3CorrectionRow = proposals.find(
@@ -8262,9 +8360,7 @@ async function main() {
       assertPayload: (expense) =>
         assert.equal(
           expense.expenseDate,
-          new Date(Date.now() - 24 * 60 * 60 * 1000)
-            .toISOString()
-            .slice(0, 10),
+          bogotaDate(new Date(Date.now() - 24 * 60 * 60 * 1000)),
         ),
     },
     {
@@ -8332,7 +8428,7 @@ async function main() {
   };
   const d3ConfirmProposal = await conversation.processAgentMessage(
     d3ConfirmCorrectionContext,
-    { message: "Pagué 74000 en D3 Confirm Market" },
+    { message: "Pagué 74000 en D3 Confirm Market, todo para mí" },
   );
   const d3ConfirmBeforeExpenses = createdExpenses.length;
   mockInterpretation = { kind: "CORRECTION", field: "amount", value: "84000" };
@@ -8376,7 +8472,7 @@ async function main() {
   };
   const d3RejectProposal = await conversation.processAgentMessage(
     d3RejectCorrectionContext,
-    { message: "Pagué 75000 en D3 Reject Market" },
+    { message: "Pagué 75000 en D3 Reject Market, todo para mí" },
   );
   const d3RejectBeforeExpenses = createdExpenses.length;
   mockInterpretation = { kind: "CORRECTION", field: "amount", value: "85000" };
@@ -8414,7 +8510,7 @@ async function main() {
       categoryName: "Food",
     };
     await conversation.processAgentMessage(d3Context, {
-      message: "Pagué 76000 en D3 Resolved Market",
+      message: "Pagué 76000 en D3 Resolved Market, todo para mí",
     });
     const beforeProposalCount = proposals.length;
     const beforeExpenseCount = createdExpenses.length;
@@ -8461,7 +8557,7 @@ async function main() {
   };
   const d3IsolationProposal = await conversation.processAgentMessage(
     d3IsolationContext,
-    { message: "Pagué 77000 en D3 Isolation Market" },
+    { message: "Pagué 77000 en D3 Isolation Market, todo para mí" },
   );
   const d3IsolationRow = proposals.find(
     (row) => row.id === d3IsolationProposal.proposalId,
@@ -8545,7 +8641,7 @@ async function main() {
     categoryName: "Household",
   };
   await conversation.processAgentMessage(categoryDraftContext, {
-    message: "Pagué 1000 en Category Draft Market, categoría Household",
+    message: "Pagué 1000 en Category Draft Market, categoría Household, todo para mí",
   });
   const categoryDraftRow = categoryDrafts.find(
     (row) => row.conversation_key === categoryDraftContext.conversationKey,
@@ -8624,7 +8720,7 @@ async function main() {
   };
   const fallbackProposal = await conversation.processAgentMessage(
     fallbackPendingContext,
-    { message: "Pagué 50000 en Fallback Market" },
+    { message: "Pagué 50000 en Fallback Market, todo para mí" },
   );
   assert.equal(fallbackProposal.type, "PROPOSAL_CREATED");
   const fallbackRow = proposals.find(
@@ -8739,7 +8835,7 @@ async function main() {
   };
   const normalNoFallback = await conversation.processAgentMessage(
     normalNoFallbackContext,
-    { message: "Registré 70000 en Normal Market" },
+    { message: "Registré 70000 en Normal Market, todo para mí" },
   );
   assert.equal(normalNoFallback.type, "PROPOSAL_CREATED");
   const normalNoFallbackOperations = operations.slice(normalNoFallbackOperationStart);
@@ -8773,7 +8869,7 @@ async function main() {
   };
   const fallbackIsolationProposal = await conversation.processAgentMessage(
     fallbackIsolationContext,
-    { message: "Pagué 50000 en Fallback Isolation Market" },
+    { message: "Pagué 50000 en Fallback Isolation Market, todo para mí" },
   );
   const fallbackIsolationRow = proposals.find(
     (row) => row.id === fallbackIsolationProposal.proposalId,
@@ -8830,6 +8926,8 @@ async function main() {
   const completeIncome2IProposal = await conversation.processAgentMessage(
     completeIncome2IContext,
     { message: "Recibí 357000 hoy por concepto de Subsidio" },
+    undefined,
+    new Date("2026-09-03T12:00:00Z"),
   );
   const categorizedCompleteIncome2I = completeIncome2IProposal.type === "CLARIFICATION_REQUIRED"
     ? await finishRequiredCategory(completeIncome2IContext, completeIncome2IProposal, "Household", "Food")
@@ -8887,7 +8985,7 @@ async function main() {
   assert.equal(splitIncome2IStored.payload.income.categoryId, "category-income-salary");
   assert.equal(
     splitIncome2IStored.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   const splitIncome2IBeforeWrites = createdIncomes.length;
   await conversation.processAgentMessage(splitIncome2IContext, {
@@ -8922,7 +9020,7 @@ async function main() {
   assert.equal(threeTurnIncome2IProposal.payload.income.categoryId, "category-income-salary");
   assert.equal(
     threeTurnIncome2IProposal.payload.income.incomeDate,
-    new Date().toISOString().slice(0, 10),
+    bogotaDate(),
   );
   assert.equal(threeTurnIncome2IProposal.payload.income.description, "Subsidio");
   await conversation.processAgentMessage(threeTurnIncome2IContext, {
@@ -8946,7 +9044,9 @@ async function main() {
   };
   const completeExpense2IProposal = await conversation.processAgentMessage(
     completeExpense2IContext,
-    { message: "Gasté 45000 ayer en un restaurante" },
+    { message: "Gasté 45000 ayer en un restaurante, todo para mí" },
+    undefined,
+    new Date("2026-09-03T12:00:00Z"),
   );
   const categorizedCompleteExpense2I = completeExpense2IProposal.type === "CLARIFICATION_REQUIRED"
     ? await finishRequiredCategory(completeExpense2IContext, completeExpense2IProposal, "Household", "Food")
@@ -8999,7 +9099,7 @@ async function main() {
   };
   const splitExpense2IInitial = await conversation.processAgentMessage(
     splitExpense2IContext,
-    { message: "Gasté 45000" },
+    { message: "Gasté 45000 el 31/02/2026, todo para mí" },
   );
   assert.deepEqual(splitExpense2IInitial.missingFields, ["expenseDate"]);
   const splitExpense2IDraft = categoryDrafts.find(
@@ -9030,7 +9130,7 @@ async function main() {
   );
   assert.equal(
     splitExpense2IStored.payload.expense.expenseDate,
-    new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    bogotaDate(new Date(Date.now() - 24 * 60 * 60 * 1000)),
   );
   const splitExpense2IBeforeWrites = createdExpenses.length;
   await conversation.processAgentMessage(splitExpense2IContext, {
@@ -9055,7 +9155,7 @@ async function main() {
   };
   const expenseMacro2IReply = await conversation.processAgentMessage(
     expenseMacro2IContext,
-    { message: "Gasté 45000 ayer" },
+    { message: "Gasté 45000 ayer, todo para mí" },
   );
   assert.equal(expenseMacro2IReply.type, "CLARIFICATION_REQUIRED");
   assert.match(expenseMacro2IReply.message, /microcategoría/);
@@ -9132,7 +9232,7 @@ async function main() {
   };
   const invalidExpenseDate2IInitial = await conversation.processAgentMessage(
     invalidExpenseDate2IContext,
-    { message: "Gasté 45000 en un restaurante" },
+    { message: "Gasté 45000 el 31 de febrero en un restaurante, todo para mí" },
   );
   assert.deepEqual(invalidExpenseDate2IInitial.missingFields, ["expenseDate"]);
   const invalidExpenseDate2IDraft = categoryDrafts.find(
@@ -9173,7 +9273,7 @@ async function main() {
     conversationKey: "agent-2i-expense-wrong-category",
   };
   await conversation.processAgentMessage(wrongExpenseCategory2IContext, {
-    message: "Gasté 1000 en categoría Household",
+    message: "Gasté 1000 en categoría Household, todo para mí",
   });
   const wrongExpenseCategory2IResult = await conversation.processAgentMessage(
     wrongExpenseCategory2IContext,
@@ -9241,7 +9341,7 @@ async function main() {
   const idempotent2IStartProposals = proposals.length;
   const idempotent2IStartExpenses = createdExpenses.length;
   await conversation.processAgentMessage(idempotent2IContext, {
-    message: "Gasté 50000 en categoría Household",
+    message: "Gasté 50000 en categoría Household, todo para mí",
   });
   const idempotent2IDraft = categoryDrafts.find(
     (row) => row.conversation_key === idempotent2IContext.conversationKey,
@@ -9299,7 +9399,7 @@ async function main() {
   };
   const duplicateCorrection2IProposal = await conversation.processAgentMessage(
     duplicateCorrection2IContext,
-    { message: "Gasté 50000" },
+    { message: "Gasté 50000, todo para mí" },
   );
   mockInterpretation = {
     kind: "CORRECTION",
@@ -9899,11 +9999,13 @@ async function main() {
     (row) => row.conversation_key === operationCompensationContext.conversationKey,
   );
   assert.ok(operationCompensationDraft);
+  const operationCompensationSplit = await conversation.processAgentMessage(operationCompensationContext, { message: "gasto" });
+  assert.deepEqual(operationCompensationSplit.missingFields, ["splits"]);
   categoryDraftDeletionFailure = true;
   try {
     await expectAgentError(
       conversation.processAgentMessage(operationCompensationContext, {
-        message: "gasto",
+        message: "todo para mí",
       }),
       "PERSISTENCE_ERROR",
     );
@@ -9923,7 +10025,7 @@ async function main() {
   const operationCompensationExpensesBeforeRetry = createdExpenses.length;
   const operationCompensationRetry = await conversation.processAgentMessage(
     operationCompensationContext,
-    { message: "gasto" },
+    { message: "todo para mí" },
   );
   assert.equal(operationCompensationRetry.type, "PROPOSAL_CREATED");
   const operationCompensationStored = proposals.find(
@@ -10064,7 +10166,7 @@ async function main() {
   proposals.push(foreignGuardProposal);
   const foreignGuardResult = await conversation.processAgentMessage(
     foreignGuardCurrentContext,
-    { message: "Registra 12000 en categoría Household" },
+    { message: "Registra 12000 en categoría Household, todo para mí" },
   );
   assert.equal(foreignGuardResult.type, "CLARIFICATION_REQUIRED");
   const foreignGuardDraft = categoryDrafts.find(
@@ -10679,7 +10781,7 @@ async function main() {
   assert.equal(initialNamedSplitReply.type, "CLARIFICATION_REQUIRED");
   assert.equal(interpreterCalls, callsBeforeInitialNamedSplit);
   assert.deepEqual(
-    categoryDrafts.find((row) => row.id === initialNamedSplitDraft.id).payload.splitInstructions,
+    categoryDrafts.find((row) => row.id === initialNamedSplitDraft.id).payload.expense.splitInstructions,
     [
       { participant: "NAME", name: "Felipe", percentage: "50", equalShare: false },
       { participant: "NAME", name: "Alejandra", percentage: "50", equalShare: false },
@@ -10705,7 +10807,7 @@ async function main() {
     (row) => row.conversation_key === equalPartsContext.conversationKey,
   );
   assert.ok(equalPartsDraft);
-  assert.deepEqual(equalPartsDraft.payload.splitInstructions, [
+  assert.deepEqual(equalPartsDraft.payload.expense.splitInstructions, [
     { participant: "SELF", name: null, percentage: null, equalShare: true },
     { participant: "NAME", name: "Alejandra", percentage: null, equalShare: true },
   ]);

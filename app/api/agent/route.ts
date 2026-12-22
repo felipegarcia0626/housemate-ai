@@ -107,7 +107,7 @@ export async function POST(request: Request): Promise<Response> {
       message: (body as { message: string }).message,
     });
     console.info("[agent]", JSON.stringify({ requestId, stage: "completed", resultType: result.type }));
-    const destination = context.personal && ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
+    const destination = ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
       ? { destinationHousehold: context.householdName }
       : {};
     return Response.json({ data: { ...result, ...destination } });

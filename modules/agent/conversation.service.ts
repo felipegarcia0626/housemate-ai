@@ -1,4 +1,4 @@
-import { financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
+import { financialToday, financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
 import { createExpenseTool } from "./tools/create-expense.tool";
 import {
   confirmAgentProposal,
@@ -212,17 +212,18 @@ function toIsoDate(year: number, month: number, day: number): string | null {
   return date.toISOString().slice(0, 10);
 }
 
-function normalizeDraftDate(value: string | null): string | null {
+function normalizeDraftDate(value: string | null, now = new Date()): string | null {
   if (!value) return null;
   const normalized = normalizeOperationMessage(value);
-  const today = new Date();
+  const today = new Date(financialToday(now) + "T00:00:00Z");
   if (normalized === "hoy") return today.toISOString().slice(0, 10);
-  if (normalized === "ayer") {
+  if (["ayer", "anteayer", "manana"].includes(normalized)) {
     const yesterday = new Date(today);
-    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const offset = normalized === "manana" ? 1 : normalized === "anteayer" ? -2 : -1;
+    yesterday.setUTCDate(yesterday.getUTCDate() + offset);
     return yesterday.toISOString().slice(0, 10);
   }
-  const numericMatch = normalized.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const numericMatch = normalized.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (numericMatch) {
     return toIsoDate(
       Number(numericMatch[3]),
@@ -230,7 +231,7 @@ function normalizeDraftDate(value: string | null): string | null {
       Number(numericMatch[1]),
     );
   }
-  const isoMatch = normalized.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (isoMatch) {
     return toIsoDate(
       Number(isoMatch[1]),
@@ -276,15 +277,37 @@ function hasExplicitDateReference(message: string): boolean {
   );
 }
 
-function resolveIncomeDate(
+function resolveMovementDate(
   message: string,
-  interpretedDate: string | null,
+  now = new Date(),
 ): { date: string | null; dateProvided: boolean } {
-  const dateProvided = hasExplicitDateReference(message);
+  const text = normalizeOperationMessage(message);
+  const explicit = text.match(/\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2} de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de \d{4})?|hoy|anteayer|ayer|manana)\b/g);
+  if (explicit?.length) {
+    return {
+      date: explicit.length === 1 ? normalizeDraftDate(explicit[0], now) : null,
+      dateProvided: true,
+    };
+  }
+  const pastWeekday = text.match(/\b(domingo|lunes|martes|miercoles|jueves|viernes|sabado) (?:pasado|anterior)\b/);
+  const daysAgo = text.match(/\bhace (\d{1,3}) dias?\b/);
+  if (pastWeekday || daysAgo) {
+    const date = new Date(financialToday(now) + "T00:00:00Z");
+    const weekdays = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
+    const distance = pastWeekday
+      ? (date.getUTCDay() - weekdays.indexOf(pastWeekday[1]) + 7) % 7 || 7
+      : Number(daysAgo?.[1]);
+    date.setUTCDate(date.getUTCDate() - distance);
+    return { date: date.toISOString().slice(0, 10), dateProvided: true };
+  }
+  const dateProvided = hasExplicitDateReference(message) ||
+    /\b(?:fecha|el dia|hace|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(text) ||
+    /\bel\s+\d{1,2}[/-]\d{1,2}\b/.test(text) ||
+    /\b(?:semana|mes|ano) pasad[oa]\b/.test(text);
   return {
     date: dateProvided
-      ? normalizeDraftDate(interpretedDate)
-      : new Date().toISOString().slice(0, 10),
+      ? null
+      : financialToday(now),
     dateProvided,
   };
 }
@@ -464,11 +487,19 @@ function operationPayloadFromInterpretation(
     ExpenseInterpretation,
     { kind: "AMBIGUOUS_MOVEMENT" }
   >,
+  message: string,
+  now: Date,
 ): AgentOperationDraftPayload {
+  const movementDate = resolveMovementDate(message, now);
+  const payerEvidence = /\b(?:pago|pague|pagamos|pagad[oa]|pagador|pagaron|abon[oé]|abon[eé])\b/.test(normalizeOperationMessage(message));
+  if (!payerEvidence) {
+    interpretation.paidBySelf = null;
+    interpretation.paidByMemberName = null;
+  }
   return {
     amount: interpretation.amount ?? null,
-    date: normalizeDraftDate(interpretation.date),
-    dateProvided: Boolean(interpretation.date?.trim()),
+    date: movementDate.date,
+    dateProvided: movementDate.dateProvided,
     merchant: interpretation.merchant ?? null,
     description: interpretation.description ?? null,
     paidBySelf: interpretation.paidBySelf ?? null,
@@ -486,8 +517,9 @@ function operationPayloadFromInterpretation(
 function operationPayloadFromIncomeInterpretation(
   interpretation: Extract<ExpenseInterpretation, { kind: "CREATE_INCOME" }>,
   message: string,
+  now: Date,
 ): AgentOperationDraftPayload {
-  const incomeDate = resolveIncomeDate(message, interpretation.incomeDate);
+  const incomeDate = resolveMovementDate(message, now);
   return {
     amount: interpretation.amount ?? null,
     date: incomeDate.date,
@@ -502,10 +534,12 @@ function operationPayloadFromIncomeInterpretation(
 
 function operationPayloadFromExpenseInterpretation(
   interpretation: Extract<ExpenseInterpretation, { kind: "CREATE_EXPENSE" }>,
+  dateProvided: boolean,
 ): AgentOperationDraftPayload {
   return {
     amount: interpretation.totalAmount ?? null,
     date: normalizeDraftDate(interpretation.expenseDate),
+    dateProvided,
     merchant: interpretation.merchant ?? null,
     description: interpretation.description ?? null,
     paidBySelf: interpretation.paidBySelf ?? null,
@@ -562,19 +596,7 @@ function canResolveDraftDetails(
 function toCategoryExpensePayload(
   input: ExpenseProposalInput,
 ): CategoryDraftExpensePayload["expense"] {
-  const { splits, ...rest } = input;
-  const splitRequested = (input as ExpenseProposalInput & { splitRequested?: boolean }).splitRequested === true;
-  const payload = {
-    ...rest,
-    ...(splitRequested ||
-    !splits ||
-    splits.length !== 1 ||
-    splits[0]?.percentage !== 100
-      ? { splits }
-      : {}),
-    categoryId: input.categoryId ?? null,
-  } as CategoryDraftExpensePayload["expense"];
-  return payload;
+  return { ...input, categoryId: input.categoryId ?? null };
 }
 
 function toCategoryIncomePayload(
@@ -589,6 +611,7 @@ function parseDraftDetails(
   message: string,
   payload: AgentOperationDraftPayload,
   pendingFields: string[],
+  now = new Date(),
 ): AgentOperationDraftPayload {
   const labeledAmountMatch = message.match(
     /(?:monto|valor)\s*[:=]\s*([^;\n]+?)(?=\s*,\s*(?:fecha|date|descripci[oó]n|description|categor[ií]a|category|pag[oó]|payer)\s*[:=]|$|[;\n])/i,
@@ -611,7 +634,7 @@ function parseDraftDetails(
   const updatedPayload = {
     ...payload,
     amount: amountMatch ? normalizeStructuredAmount(amountMatch[1]) ?? amountMatch[1].trim() : payload.amount,
-    date: dateMatch ? normalizeDraftDate(dateMatch[1]) ?? payload.date : payload.date,
+    date: dateMatch ? normalizeDraftDate(dateMatch[1], now) : payload.date,
     ...(dateMatch
       ? { dateProvided: true }
       : payload.dateProvided !== undefined
@@ -643,7 +666,7 @@ function parseDraftDetails(
 
   for (const part of parts) {
     if (dateFields.length > 0 && isDraftDateValue(part)) {
-      const date = normalizeDraftDate(part);
+      const date = normalizeDraftDate(part, now);
       if (date) updatedPayload.date = date;
       continue;
     }
@@ -673,12 +696,15 @@ function parseDraftDetails(
     if (pendingFields[0] === "amount" || pendingFields[0] === "totalAmount") {
       updatedPayload.amount = value;
     } else if (pendingFields[0] === "incomeDate" || pendingFields[0] === "expenseDate") {
-      const date = normalizeDraftDate(value);
+      const date = normalizeDraftDate(value, now);
       if (date) updatedPayload.date = date;
     } else if (pendingFields[0] === "description") {
       updatedPayload.description = value;
     } else if (pendingFields[0] === "paidByMemberName") {
-      updatedPayload.paidByMemberName = value;
+      if (/^(?:yo|yo pagu[eé]|me corresponde)$/i.test(value)) {
+        updatedPayload.paidBySelf = true;
+        updatedPayload.paidByMemberName = null;
+      } else updatedPayload.paidByMemberName = value;
     }
   }
   return updatedPayload;
@@ -786,6 +812,8 @@ function decideCategory(
   hint: string | null,
   categories: HierarchicalCategory[],
 ): CategoryDecision {
+  const explicitMacro = resolveMentionedMacroSelection(message, categories);
+  if (explicitMacro && !categories.some((category) => containsCategoryName(message, category.name))) return { kind: "MACRO", macroId: explicitMacro };
   const macroId = hint ? resolveMacroSelection(hint, categories) : null;
   const exact = hint ? resolveCategorySelection(hint, categories) : null;
   if (exact) {
@@ -1112,6 +1140,11 @@ async function completeCategoryDraft(
         pendingCategoryCreation: null,
         expense: { ...payload.expense, categoryId: currentCategory.id },
       };
+      if (!nextPayload.expense.splits?.length) {
+        const split = await resolveExpenseSplits(context, null, nextPayload.expense.splitRequested);
+        nextPayload.expense.splits = split.splits;
+        if (split.error) nextPayload.expense.splitRequested = true;
+      }
       let updatedCategoryDraft: AgentCategoryDraft | null = null;
       if (
         payload.expense.categoryId !== currentCategory.id ||
@@ -1128,9 +1161,7 @@ async function completeCategoryDraft(
       }
       const expenseInput: ExpenseProposalInput = {
         ...nextPayload.expense,
-        splits: nextPayload.expense.splits ?? [
-          { householdMemberId: context.actorMemberId, percentage: 100 },
-        ],
+        splits: nextPayload.expense.splits ?? [],
       };
       if (
         nextPayload.expense.splitRequested &&
@@ -1300,11 +1331,7 @@ function logIncomeNormalization(
           ? "invalid"
           : "normalized",
     dateStatus:
-      !hasDiagnosticValue(date)
-        ? "missing"
-        : normalizedDate === null
-          ? "invalid"
-          : "normalized",
+      normalizedDate !== null ? "normalized" : hasDiagnosticValue(date) ? "invalid" : "missing",
   });
 }
 
@@ -1611,15 +1638,16 @@ async function resolveExpenseSplits(
   instructions: ExpenseSplitInstruction[] | null,
   splitRequested = false,
 ): Promise<{ splits: ExpenseProposalInput["splits"]; error?: string }> {
-  if (!instructions) {
-    if (splitRequested) return { splits: [], error: "Indica cómo repartir el gasto." };
-    return { splits: [{ householdMemberId: context.actorMemberId, percentage: 100 }] };
-  }
   let members;
   try {
     members = await listHouseholdMembers({ householdId: context.householdId });
   } catch {
     throw new AgentDomainError("PERSISTENCE_ERROR", "Household members could not be resolved.");
+  }
+  if (!members.some((member) => member.id === context.actorMemberId)) return { splits: [], error: "Tu membresía ya no está activa." };
+  if (!instructions) {
+    if (!splitRequested && members.length === 1) return { splits: [{ householdMemberId: context.actorMemberId, percentage: 100 }] };
+    return { splits: [], error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : "¿Cómo quieres repartir el gasto? Indica quién participa y los porcentajes." };
   }
   const resolved: Array<{ householdMemberId: string; basisPoints: bigint }> = [];
   for (const instruction of instructions) {
@@ -1650,6 +1678,7 @@ async function resolveExpenseSplits(
   if (resolved.reduce((sum, item) => sum + item.basisPoints, BigInt(0)) !== BigInt(10000)) {
     return { splits: [], error: "El reparto debe sumar exactamente 100.00%." };
   }
+  if (context.personal && (resolved.length !== 1 || resolved[0].householdMemberId !== context.actorMemberId || resolved[0].basisPoints !== BigInt(10000))) return { splits: [], error: "Mis finanzas admite únicamente una cuota propia del 100%." };
   return { splits: resolved.map((item) => ({ householdMemberId: item.householdMemberId, percentage: Number(item.basisPoints) / 100 })) };
 }
 
@@ -1696,11 +1725,11 @@ function parseDeterministicSplitReply(message: string): ParsedSplitReply {
     }
 
     const percentage = percentageFirst ? match[1] : match[2];
-    const participant = (percentageFirst ? match[2] : match[1]).trim();
+    const participant = (percentageFirst ? match[2] : match[1]).trim().replace(/^(?:para|de)\s+/i, "");
     if (!participant || splitPercentageBasisPoints(percentage) === null) {
       return { recognized: true, instructions: [], error: "El reparto indicado no contiene porcentajes válidos." };
     }
-    if (/^yo$/i.test(participant)) {
+    if (/^(?:yo|mi|mio|mia|propio)$/.test(normalizeOperationMessage(participant))) {
       instructions.push({ participant: "SELF", name: null, percentage, equalShare: false });
     } else {
       instructions.push({ participant: "NAME", name: participant, percentage, equalShare: false });
@@ -1717,6 +1746,8 @@ function parseInitialStructuredExpense(message: string): {
   totalAmount: string;
   splitInstructions: ExpenseSplitInstruction[];
 } | null {
+  // Preserve date, payer and category evidence in messages with additional details.
+  if (hasExplicitDateReference(message) || /\b(?:categoria|pagado por|pago|en|concepto)\b/.test(normalizeOperationMessage(message))) return null;
   const hasExpenseSignal = /(?:^|\s)(?:gast(?:e|é)|pagu(?:e|é)|compr(?:e|é))(?:\s|$)/i.test(message);
   const hasParticipantSplit = /\brepart(?:irlo|ir)\s+(?:el\s+gasto\s+)?entre\s+/i.test(message);
   const hasGenericSplit = /\b(?:repart(?:irlo|ir)|divid(?:irlo|ir))\b/i.test(message);
@@ -1769,6 +1800,31 @@ async function parseSplitReply(
   message: string,
   pendingInstructions: ExpenseSplitInstruction[] | null = null,
 ): Promise<{ splits: ExpenseProposalInput["splits"]; splitInstructions: ExpenseSplitInstruction[]; error?: string } | null> {
+  const ratio = message.match(/(?:^|[^\d/])(\d{1,3})\s*\/\s*(\d{1,3})(?![\d/])/);
+  const normalized = normalizeOperationMessage(message);
+  const equal = /\b(?:mitad y mitad|a medias)\b/.test(normalized);
+  const own = /\b(?:todo para mi|100\s*%\s*(?:para mi|propio))\b/.test(normalized);
+  const other = /\btodo para el otro integrante\b/.test(normalized);
+  if (ratio || equal || own || other) {
+    const members = await listHouseholdMembers({ householdId: context.householdId });
+    const others = members.filter((member) => member.id !== context.actorMemberId);
+    const first = ratio ? Number(ratio[1]) : 50;
+    const second = ratio ? Number(ratio[2]) : 50;
+    if (!own && (others.length !== 1 || (!other && (first !== second || first + second !== 100)))) {
+      return {
+        splits: [], splitInstructions: [],
+        error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : "Indica a qué integrante corresponde cada porcentaje.",
+      };
+    }
+    const self: ExpenseSplitInstruction = { participant: "SELF", name: null, percentage: own ? "100" : String(first), equalShare: false };
+    const instructions: ExpenseSplitInstruction[] = own ? [self] : [];
+    if (!own) {
+      if (!other) instructions.push(self);
+      instructions.push({ participant: "NAME", name: others[0].displayName, percentage: other ? "100" : String(second), equalShare: false });
+    }
+    const resolved = await resolveExpenseSplits(context, instructions, true);
+    return { splits: resolved.splits, splitInstructions: instructions, error: resolved.error };
+  }
   const positional = parsePositionalSplitReply(message, pendingInstructions);
   if (positional) {
     if (positional.length === 0) return { splits: [], splitInstructions: [], error: "Indica un porcentaje para cada integrante del reparto." };
@@ -1809,7 +1865,7 @@ async function toProposalInput(
     rawExpenseDate.length > 0
       ? normalizedExpenseDate
       : options.defaultExpenseDate === true
-        ? new Date().toISOString().slice(0, 10)
+        ? financialToday()
         : null;
   const missingFields: string[] = [];
   if (totalAmount === null) missingFields.push("totalAmount");
@@ -1967,7 +2023,7 @@ function toIncomeInput(
   const incomeDate =
     payload.dateProvided === true
       ? normalizeDraftDate(payload.date)
-      : normalizeDraftDate(payload.date) ?? new Date().toISOString().slice(0, 10);
+      : normalizeDraftDate(payload.date) ?? financialToday();
   const description = payload.description?.trim() ?? "";
   const missingFields: string[] = [];
   if (amount === null) missingFields.push("amount");
@@ -2205,7 +2261,7 @@ async function completeOperationDraft(
       splitRequested: operationPayload.splitRequested ?? false,
       splitInstructions: operationPayload.splitInstructions ?? null,
     }, {
-      defaultExpenseDate: options.defaultExpenseDate === true,
+      defaultExpenseDate: options.defaultExpenseDate === true && operationPayload.dateProvided !== true,
     });
     const missingNonSplitFields = proposal.missingFields.filter(
       (field) => field !== "splits",
@@ -2223,21 +2279,11 @@ async function completeOperationDraft(
         missingNonSplitFields,
       );
     }
-    const categoryName = operationPayload.categoryName?.trim() ?? "";
-    if (
-      operationPayload.splitRequested &&
-      !categoryName &&
-      proposal.missingFields.includes("splits")
-    ) {
-      await updateDraftOrThrow(
-        context,
-        draft,
-        operation,
-        "AWAITING_DETAILS",
-        operationPayload,
-      );
-      return clarification(["splits"], "¿Cómo quieres repartir el gasto?");
+    if (proposal.missingFields.includes("splits")) {
+      await updateDraftOrThrow(context, draft, operation, "AWAITING_DETAILS", { ...operationPayload, splitRequested: true });
+      return clarification(["splits"], proposal.clarificationMessage ?? "¿Cómo quieres repartir el gasto?");
     }
+    const categoryName = operationPayload.categoryName?.trim() ?? "";
     const categories = await getCategoriesTool(context, "EXPENSE");
     const categoryEvidenceMessage = options.categoryEvidenceMessage ?? "";
     const categoryDecision = decideCategory(
@@ -2299,28 +2345,6 @@ async function completeOperationDraft(
         "EXPENSE",
         selectedMacroId,
       );
-    }
-    if (
-      operationPayload.splitRequested &&
-      (!proposal.input.splits || proposal.input.splits.length === 0)
-    ) {
-      await updateDraftOrThrow(
-        context,
-        draft,
-        operation,
-        "AWAITING_CATEGORY",
-        {
-          selectedMacroId: category?.macroId ?? null,
-          pendingCategoryCreation: null,
-          expense: {
-            ...toCategoryExpensePayload(proposal.input),
-            categoryId: category?.id ?? null,
-            splitRequested: true,
-            splitInstructions: null,
-          },
-        },
-      );
-      return clarification(["splits"], "¿Cómo quieres repartir el gasto?");
     }
     const result = await createExpenseTool(context, {
       ...proposal.input,
@@ -3054,7 +3078,7 @@ export async function processAgentMessage(
 
   if (activeDraft?.status === "AWAITING_DETAILS") {
     const operationPayload = activeDraft.payload as AgentOperationDraftPayload;
-    if (activeDraft.operationType === "CREATE_EXPENSE" && operationPayload.splitRequested) {
+    if (activeDraft.operationType === "CREATE_EXPENSE" && (await getDraftMissingFields(context, activeDraft)).includes("splits")) {
       const splitReply = await parseSplitReply(context, message, operationPayload.splitInstructions ?? null);
       if (splitReply) {
         if (splitReply.error) return clarification(["splits"], splitReply.error);
@@ -3084,6 +3108,7 @@ export async function processAgentMessage(
       message,
       operationPayload,
       pendingFields,
+      now,
     );
     const updatedDraft = await updateDraftOrThrow(
       context,
@@ -3121,7 +3146,10 @@ export async function processAgentMessage(
   if (!interpretation) {
     try {
       await assertAgentExecutionCurrent(context);
-      interpretation = await interpreter(message, context.personal === true);
+      const interpretationMessage = /\b(?:registrar|anotar|gast[eé]|compr[eé])\b/i.test(message)
+        ? message.replace(/\bpagad[oa]\s+\d{1,3}\s*\/\s*\d{1,3}\b/gi, "").trim()
+        : message;
+      interpretation = await interpreter(interpretationMessage, context.personal === true);
     } catch (error) {
       if (error instanceof AgentDomainError) throw error;
       return {
@@ -3312,7 +3340,7 @@ export async function processAgentMessage(
     if (draftCreationBlocked) return draftCreationBlocked;
     await persistOperationDraft(
       context,
-      operationPayloadFromInterpretation(interpretation),
+      operationPayloadFromInterpretation(interpretation, message, now),
     );
     return operationClarification();
   }
@@ -3370,7 +3398,7 @@ export async function processAgentMessage(
   }
   if (interpretation.kind === "CREATE_INCOME") {
     const amount = toAmount(interpretation.amount);
-    const incomeDate = resolveIncomeDate(message, interpretation.incomeDate);
+    const incomeDate = resolveMovementDate(message, now);
     const incomeDescription = interpretation.description?.trim() || null;
     logIncomeNormalization(
       context,
@@ -3387,6 +3415,7 @@ export async function processAgentMessage(
       let draftPayload = operationPayloadFromIncomeInterpretation(
         interpretation,
         message,
+        now,
       );
       const categories = await getCategoriesTool(context, "INCOME");
       const interpretedCategory = draftPayload.categoryName?.trim() || null;
@@ -3505,23 +3534,61 @@ export async function processAgentMessage(
     const result = await createIncomeTool(context, proposalInput);
     return createdIncomeResult(result, proposalInput, category);
   }
-  const proposal = await toProposalInput(context, interpretation, {
-    defaultExpenseDate: Boolean(interpretation.categoryName),
+  const movementDate = resolveMovementDate(message, now);
+  const initialCategories = await getCategoriesTool(context, "EXPENSE");
+  if (!/\b(?:pago|pague|pagamos|pagad[oa]|pagador|pagaron|abono|abone|cubrio|cancele)\b/.test(normalizeOperationMessage(message))) {
+    interpretation.paidBySelf = null;
+    interpretation.paidByMemberName = null;
+  }
+  const explicitMacro = resolveMentionedMacroSelection(message, initialCategories);
+  if (explicitMacro && !initialCategories.some((category) => containsCategoryName(message, category.name))) {
+    interpretation.categoryName = initialCategories.find((category) => category.macroId === explicitMacro)?.macroName ?? interpretation.categoryName;
+  }
+  const ambiguousPayment = /\bpagad[oa]\s+\d{1,3}\s*\/\s*\d{1,3}\b/i.test(message);
+  const naturalSplit = /\b(?:mitad y mitad|a medias|todo para|100\s*%\s*(?:para m[ií]|propio))\b|(?:^|[^\d/])\d{1,3}\s*\/\s*\d{1,3}(?![\d/])/i.test(normalizeOperationMessage(message)) ? await parseSplitReply(context, message) : null;
+  const hasSplitEvidence = naturalSplit !== null || /%|\b(?:repart\w*|distribu\w*|divid\w*|compart\w*|partes iguales|cuota|corresponde|todo para|cada uno|mitad|a medias)\b/.test(normalizeOperationMessage(message));
+  if (!hasSplitEvidence) {
+    interpretation.splitRequested = false;
+    interpretation.splitInstructions = null;
+  }
+  const namedSplitEvidence = interpretation.splitInstructions?.length && interpretation.splitInstructions.every((instruction) => {
+    if (instruction.participant === "SELF") return /\b(?:yo|para mi|mio|mia)\b/.test(normalizeOperationMessage(message));
+    return Boolean(instruction.name && containsCategoryName(message, instruction.name));
   });
+  if (ambiguousPayment || naturalSplit) {
+    interpretation.splitRequested = true;
+    if (ambiguousPayment) {
+      interpretation.splitInstructions = null;
+      interpretation.paidBySelf = false;
+      interpretation.paidByMemberName = null;
+    } else if (!naturalSplit?.error) {
+      interpretation.splitInstructions = naturalSplit?.splitInstructions ?? null;
+    } else if (!namedSplitEvidence) {
+      interpretation.splitInstructions = null;
+    }
+  }
+  interpretation.expenseDate = movementDate.date;
+  const proposal = await toProposalInput(context, interpretation);
   if (proposal.missingFields.length > 0) {
     const draftPayload = operationPayloadFromExpenseInterpretation(
       interpretation,
+      movementDate.dateProvided,
     );
+    if (proposal.missingFields.includes("splits")) draftPayload.splitRequested = true;
     const draftCreationBlocked = await blockDraftCreationIfProposalActive();
     if (draftCreationBlocked) return draftCreationBlocked;
     await persistDetailsDraft(context, "CREATE_EXPENSE", draftPayload);
+    if (ambiguousPayment) return clarification(["paidByMemberName", "splits"], context.personal
+      ? "Mis finanzas admite un solo pagador y el 100% propio. ¿Te referías a un reparto económico o a dos pagadores? Puedes aclarar la cuota propia o seleccionar explícitamente un hogar compartido."
+      : "¿50/50 es el reparto económico o pagaron dos personas? El gasto admite un solo pagador. Primero dime quién pagó.");
+    if (proposal.missingFields.length === 1 && proposal.clarificationMessage) return clarification(proposal.missingFields, proposal.clarificationMessage);
     return operationDetailsClarification(
       "CREATE_EXPENSE",
       proposal.missingFields,
     );
   }
   const categoryName = interpretation.categoryName?.trim() ?? "";
-  const categories = await getCategoriesTool(context, "EXPENSE");
+  const categories = initialCategories;
   const categoryDecision = decideCategory(message, categoryName || null, categories);
   const category = categoryDecision.kind === "DIRECT" ? categoryDecision.category : null;
   if (!category) {

@@ -27,6 +27,7 @@ import {
   formatCopCents,
   formatCopMoney,
   proposalCategoryLine,
+  proposalDistributionLines,
 } from "@/modules/agent/agent-presentation";
 
 type Section = "dashboard" | "expenses" | "incomes" | "balance" | "agent";
@@ -137,6 +138,7 @@ type AgentResult = {
       totalAmount?: number;
       expenseDate?: string;
       paidByMemberId?: string;
+      splits?: { householdMemberId: string; percentage: number }[];
       categoryId?: string | null;
       categoryPath?: string | null;
     };
@@ -2307,6 +2309,7 @@ function HomePageContent() {
             ?.displayName
         : undefined;
       if (payerName) lines.push(`Pagador: ${payerName}`);
+      if (typeof expense?.totalAmount === "number") lines.push(...proposalDistributionLines(expense.totalAmount, expense.splits ?? [], (id) => memberNames[id]));
     } else {
       const income = proposal as NonNullable<AgentResult["payload"]>["income"];
       if (typeof income?.amount === "number")
@@ -2362,6 +2365,7 @@ function HomePageContent() {
         ? memberNames[expense.paidByMemberId]
         : undefined;
       if (payerName) lines.push(`👤 Pagado por: ${payerName}`);
+      if (typeof expense?.totalAmount === "number") lines.push(...proposalDistributionLines(expense.totalAmount, expense.splits ?? [], (id) => memberNames[id]));
       const categoryName =
         expense?.categoryPath ??
         (expense?.categoryId

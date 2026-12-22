@@ -2235,7 +2235,7 @@ async function runHarness() {
   assert.match(categoryCreationMessages[0], /Responde "sí"/);
   assert.match(categoryCreationMessages[1], /Mascota → Veterinaria/);
   assert.match(categoryCreationMessages[1], /Responde "sí" para confirmar/);
-  assert.equal(categoryCreationMessages[2], "Operación confirmada.");
+  assert.equal(categoryCreationMessages[2], "Destino: Casa principal\nOperación confirmada.");
   console.log(
     "PASS WhatsApp category creation presents separate category and financial confirmations",
   );

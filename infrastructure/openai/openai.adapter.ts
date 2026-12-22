@@ -383,9 +383,9 @@ corresponding intent. For personal read queries only, extract an explicitly name
 createdBy, source, member ids, or any persistence fields. For an explicitly
 requested split, return splitInstructions using SELF or NAME and percentages
 as decimal strings; use equalShare=true only when equal sharing is explicit.
-Return splitRequested=true when the user explicitly asks to share or split a
-expense, even if participants or percentages are still missing. Return false
-when no split is requested.`;
+Return splitRequested=true when the user explicitly asks to share or split an
+expense, including ratios like 50/50, mitad y mitad or a medias, even if participants or percentages are still missing. Return false
+when no split is requested. When participants are unnamed or "pagado 50/50" could mean multiple payers, return splitRequested=true and splitInstructions=null. Do not invent a participant or assign an unnamed asymmetric ratio. Economic sharing is distinct from who paid. Do not infer a microcategory from a named macrocategory alone. When no date is stated, return null and let the backend determine today.`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -469,8 +469,9 @@ function isNullableNumber(value: unknown): value is number | null {
 
 function parseSplitInstructions(value: unknown): ExpenseSplitInstruction[] | null {
   if (value === null) return null;
-  if (!Array.isArray(value) || value.length === 0) throw new OpenAIAdapterError();
-  return value.map((item) => {
+  if (!Array.isArray(value)) throw new OpenAIAdapterError();
+  if (value.length === 0) return null;
+  const instructions = value.map((item) => {
     if (!isRecord(item)) throw new OpenAIAdapterError();
     if (item.participant !== "SELF" && item.participant !== "NAME") {
       throw new OpenAIAdapterError();
@@ -478,14 +479,16 @@ function parseSplitInstructions(value: unknown): ExpenseSplitInstruction[] | nul
     if (!isNullableString(item.name) || !isNullableString(item.percentage) || typeof item.equalShare !== "boolean") {
       throw new OpenAIAdapterError();
     }
-    if (item.participant === "NAME" && !item.name?.trim()) throw new OpenAIAdapterError();
+    if (item.participant === "NAME" && !item.name?.trim()) return null;
     if (item.participant === "SELF" && item.name !== null) throw new OpenAIAdapterError();
     if (item.equalShare && item.percentage !== null) throw new OpenAIAdapterError();
-    if (!item.equalShare && (item.percentage === null || !/^\d+(?:\.\d{1,2})?$/.test(item.percentage.trim()))) {
+    if (!item.equalShare && item.percentage === null) return null;
+    if (!item.equalShare && !/^\d+(?:\.\d{1,2})?$/.test(item.percentage!.trim())) {
       throw new OpenAIAdapterError();
     }
     return item as ExpenseSplitInstruction;
   });
+  return instructions.every((instruction): instruction is ExpenseSplitInstruction => instruction !== null) ? instructions : null;
 }
 
 function isCorrectionField(value: unknown): value is CorrectionField {

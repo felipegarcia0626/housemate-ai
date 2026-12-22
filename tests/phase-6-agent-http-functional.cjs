@@ -204,7 +204,7 @@ async function main() {
     ),
   );
   assert.equal(proposal.status, 200);
-  assert.deepEqual((await json(proposal)).data, conversationResult);
+  assert.deepEqual((await json(proposal)).data, { ...conversationResult, destinationHousehold: "Casa" });
   assert.deepEqual(calls[0].context, context);
   assert.deepEqual(calls[0].input, {
     message: "Registra 50000 de supermercado",

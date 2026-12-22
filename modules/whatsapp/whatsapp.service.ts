@@ -11,6 +11,7 @@ import {
   formatCopCents,
   formatCopMoney,
   proposalCategoryLine,
+  proposalDistributionLines,
 } from "@/modules/agent/agent-presentation";
 import { findActiveProposalId } from "@/modules/agent/agent.service";
 import { getActiveAgentDraft } from "@/modules/agent/category-draft.service";
@@ -271,16 +272,11 @@ type ProposalPresentationLabels = {
 };
 
 function renderExpenseSplits(
+  total: number,
   splits: Array<{ householdMemberId: string; percentage: number }> | undefined,
   labels: ProposalPresentationLabels,
 ): string[] {
-  if (!splits || splits.length === 0) return [];
-  const lines = ["Reparto:"];
-  for (const split of splits) {
-    const memberName = labels.members.get(split.householdMemberId);
-    if (memberName) lines.push(`- ${memberName}: ${split.percentage.toFixed(2)}%`);
-  }
-  return lines.length > 1 ? lines : [];
+  return proposalDistributionLines(total, splits ?? [], (id) => labels.members.get(id));
 }
 
 function emptyProposalPresentationLabels(): ProposalPresentationLabels {
@@ -324,7 +320,7 @@ function renderUpdatedProposal(
       ? labels.members.get(expense.paidByMemberId)
       : undefined;
     if (payerName) lines.push(`Pagador: ${payerName}`);
-    lines.push(...renderExpenseSplits(expense.splits, labels));
+    lines.push(...renderExpenseSplits(expense.totalAmount, expense.splits, labels));
   } else if (
     result.operationType === "CREATE_INCOME" &&
     "income" in payload &&
@@ -427,7 +423,7 @@ function renderCreatedProposal(
       ? labels.members.get(expense.paidByMemberId)
       : undefined;
     if (payerName) lines.push(`👤 Pagado por: ${payerName}`);
-    lines.push(...renderExpenseSplits(expense.splits, labels));
+    lines.push(...renderExpenseSplits(expense.totalAmount, expense.splits, labels));
     const categoryLine = proposalCategoryLine(
       expense.categoryId,
       expense.categoryPath,
@@ -944,7 +940,7 @@ async function processWithSelectedHousehold(
     }
   }
   await context.whatsappExecution.assertCurrent();
-  const destination = context.personal && ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
+  const destination = ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
     ? `Destino: ${household.householdName}\n` : "";
   await sendWhatsAppReply(message, destination + renderAgentResult(result, labels), true);
 }

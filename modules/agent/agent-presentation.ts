@@ -1,3 +1,5 @@
+import { calculateSplitAmounts } from "@/modules/sharing-rules/split-calculator";
+
 const MAX_SAFE_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 const COP_INTEGER_FORMATTER = new Intl.NumberFormat("es-CO", {
   style: "currency",
@@ -53,6 +55,16 @@ export function formatCopCents(cents: bigint): string {
 /** Formats a COP amount from the domain's decimal number representation. */
 export function formatCopMoney(value: number): string {
   return formatCopCents(copMoneyToCents(value));
+}
+
+export function proposalDistributionLines(
+  total: number,
+  splits: readonly { householdMemberId: string; percentage: number }[],
+  memberName: (id: string) => string | undefined,
+): string[] {
+  if (!splits.length) return [];
+  const amounts = calculateSplitAmounts(copMoneyToCents(total), splits.map((split) => ({ memberId: split.householdMemberId, percentage: split.percentage })), splits.map((split) => copMoneyToCents(split.percentage)));
+  return ["Reparto: distribución económica", ...amounts.map((split) => `- ${memberName(split.memberId) ?? "Integrante no disponible"}: ${split.percentage.toFixed(2)}% · ${formatCopMoney(split.amount)}`)];
 }
 
 /** Renders a proposal category only when its state or label is explicit. */
