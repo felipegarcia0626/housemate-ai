@@ -146,6 +146,7 @@ export async function getPeriodFinancialSummaryTool(
     snapshot: getPeriodFinancialSnapshot,
     combinedData: getPeriodFinancialCategoryData,
   },
+  strictCategoryLevel = false,
 ): Promise<PeriodFinancialSummary> {
   const parsed = parseArguments(value);
   const interval = parsed.args;
@@ -216,6 +217,7 @@ export async function getPeriodFinancialSummaryTool(
           level: interval.categoryLevel,
           categoryName: interval.categoryName,
         },
+        strictCategoryLevel,
       );
       if (!categorySummary.complete) {
         return {

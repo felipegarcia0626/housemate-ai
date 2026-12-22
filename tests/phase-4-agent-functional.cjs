@@ -453,6 +453,20 @@ const personalReportFixture = {
   income:"3500000", expense:"600000", result:"2900000", income_count:2, expense_count:3,
   by_category:[], by_household:[], items:[],
 };
+let personalCategoryAmbiguous = false;
+const historicMacroId = "69000000-0000-4000-8000-000000000071";
+const historicMicroId = "69000000-0000-4000-8000-000000000072";
+function personalReport(args) {
+  if (args.p_origin === "Prueba" && args.p_kind === "expense" && args.p_from === "2026-12-01") {
+    return { ...personalReportFixture, income:"0", expense:"700000", result:"-700000", income_count:0 };
+  }
+  if (args.p_level) {
+    const name = args.p_level === "MACRO" || personalCategoryAmbiguous ? "Categoría histórica" : "Subcategoría antigua";
+    const id = args.p_level === "MACRO" ? historicMacroId : historicMicroId;
+    return {...personalReportFixture, by_category:[{kind:"expense",category_id:id,category_name:name,amount:"100000"}], ...(args.p_category_id === historicMacroId ? {income:"0",expense:"100000",result:"-100000",income_count:0,expense_count:1} : {})};
+  }
+  return personalReportFixture;
+}
 const fakeClient = {
   from(table) {
     operations.push({ type: "from", table });
@@ -460,7 +474,7 @@ const fakeClient = {
   },
   rpc(name, args) {
     operations.push({ type: "rpc", name, args });
-    if(name==="fn_agent_whatsapp_personal_report"){assert.ok(eventContexts.has(args.p_event_id));return {data:personalReportFixture,error:null};}
+    if(name==="fn_agent_whatsapp_personal_report"){assert.ok(eventContexts.has(args.p_event_id));return {data:personalReport(args),error:null};}
     proposals.forEach(initializeProposalVersion);
     if (args.p_event_id) {
       const context = eventContexts.get(args.p_event_id);
@@ -920,7 +934,7 @@ function createLoader(overrides = new Map()) {
               }
 
               operations.push({ type: "auth_rpc", name, args });
-              if(name==="fn_agent_web_personal_report") return {data:personalReportFixture,error:null};
+              if(name==="fn_agent_web_personal_report") return {data:personalReport(args),error:null};
               proposals.forEach(initializeProposalVersion);
               if (name === "fn_create_web_pending_proposal") {
                 if (pendingProposalCreationFailure) {
@@ -1362,6 +1376,7 @@ async function main() {
       return {
         incomes: [{ id: "income-read-1", amount: 25 }],
         summary: { totalIncome: 25 },
+        pagination: { total: 1, page: 1, pageSize: 25, totalPages: 1 },
       };
     },
   };
@@ -10908,9 +10923,50 @@ async function main() {
     assert.equal(filteredCall.args.p_to,"2026-12-31");
     const otherUser=await conversation.processAgentMessage(context,{message:"Balance de otro integrante"},async()=>({kind:"GET_BALANCE",filters:{memberId:memberB}}));
     assert.equal(otherUser.type,"CLARIFICATION_REQUIRED");
+    const now = new Date("2026-12-22T01:46:00Z"); // 21 Dec in Bogotá.
+    const wrongPeriod = {kind:"GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL",responseId:"fake",callId:"fake",arguments:{from:"2023-12-01",to:"2023-12-22",categoryLevel:null,categoryName:null,originName:"Prueba"}};
+    for (const [message, expectedKind] of [["¿Cuánto he gastado este mes en el hogar Prueba?","expense"],["¿Cuánto he recibido de ingresos este mes?","income"],["¿Cuál es mi balance de este mes?",null]]) {
+      const actual=await conversation.processAgentMessage(context,{message},async()=>wrongPeriod,now);
+      assert.equal(actual.operation,"GET_PERSONAL_FINANCES");
+      const call=operations.findLast(entry=>entry.name===(channel==="WEB"?"fn_agent_web_personal_report":"fn_agent_whatsapp_personal_report"));
+      assert.equal(call.args.p_kind,expectedKind);
+      assert.equal(call.args.p_from,"2026-12-01");
+      assert.equal(call.args.p_to,"2026-12-31");
+      if(expectedKind==="expense") {assert.match(actual.message,/Tus gastos atribuibles/);assert.doesNotMatch(actual.message,/Tus ingresos|Resultado económico/);assert.equal(call.args.p_origin,"Prueba");assert.equal(actual.data.expense,"700000");}
+      if(expectedKind==="income") {assert.match(actual.message,/Tus ingresos/);assert.doesNotMatch(actual.message,/Tus gastos atribuibles|Resultado económico/);}
+      if(expectedKind===null) assert.match(actual.message,/Resultado económico/);
+    }
+    await conversation.processAgentMessage(context,{message:"¿Cuánto gasté en diciembre de 2023?"},async()=>wrongPeriod,now);
+    const historicalCall=operations.findLast(entry=>entry.name===(channel==="WEB"?"fn_agent_web_personal_report":"fn_agent_whatsapp_personal_report"));
+    assert.equal(historicalCall.args.p_from,"2023-12-01");
+    const namedCategory=await conversation.processAgentMessage(context,{message:"¿Cuánto gasté este mes en categoria historica?"},async()=>({kind:"GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL",responseId:"fake",callId:"fake",arguments:{from:"2023-12-01",to:"2023-12-31",level:"MICRO",categoryName:"categoria historica",originName:null}}),now);
+    assert.equal(namedCategory.operation,"GET_PERSONAL_FINANCES");
+    assert.equal(namedCategory.data.expense,"100000");
+    const namedCall=operations.findLast(entry=>entry.name===(channel==="WEB"?"fn_agent_web_personal_report":"fn_agent_whatsapp_personal_report"));
+    assert.equal(namedCall.args.p_category_id,historicMacroId);
+    assert.equal(namedCall.args.p_level,"MACRO");
+    personalCategoryAmbiguous = true;
+    const ambiguousPersonal=await conversation.processAgentMessage(context,{message:"¿Cuánto gasté este mes en categoria historica?"},async()=>({kind:"GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL",responseId:"fake",callId:"fake",arguments:{from:"2023-12-01",to:"2023-12-31",level:"MICRO",categoryName:"categoria historica",originName:null}}),now);
+    assert.equal(ambiguousPersonal.type,"CLARIFICATION_REQUIRED");
+    assert.match(ambiguousPersonal.message,/más de una categoría/);
+    personalCategoryAmbiguous = false;
+    const collectiveBase = {...base,personal:false,householdName:"Prueba",conversationKey:"C431-collective-"+channel};
+    const collective=channel==="WHATSAPP"?withWhatsAppExecution(collectiveBase):collectiveBase;
+    const incomeCategory=await conversation.processAgentMessage(collective,{message:"¿Cuánto recibí de ingresos este mes en salario?"},async()=>({kind:"GET_INCOMES",filters:{from:"2023-12-01",to:"2023-12-22",categoryName:" SALARIO "}}),now);
+    assert.equal(incomeCategory.operation,"GET_INCOMES");
+    assert.match(incomeCategory.message,/Ingresos en Salario:/);
+    const selectedIncome=operations.findLast(entry=>entry.type==="income-list");
+    assert.equal(selectedIncome.filters.macroId,"income-salary");
+    assert.equal(selectedIncome.filters.from,"2026-12-01");
     const target=await conversation.processAgentMessage(context,{message:"Registra en Otro"},async()=>({kind:"CREATE_EXPENSE",targetHouseholdName:"Otro",totalAmount:"100"}));
     assert.equal(target.type,"CLARIFICATION_REQUIRED");
   }
+  const { relativeFinancialPeriod } = load(path.join(root,"modules/agent/financial-query-intent.ts"));
+  const clock=new Date("2026-12-22T01:46:00Z");
+  for(const [phrase,from,to] of [["hoy","2026-12-21","2026-12-21"],["ayer","2026-12-20","2026-12-20"],["esta semana","2026-12-21","2026-12-27"],["semana pasada","2026-12-14","2026-12-20"],["mes pasado","2026-11-01","2026-11-30"],["este año","2026-01-01","2026-12-31"],["año pasado","2025-01-01","2025-12-31"],["últimos 7 días","2026-12-15","2026-12-21"],["últimos 30 días","2026-11-22","2026-12-21"]]) assert.deepEqual(relativeFinancialPeriod(phrase,clock),{from,to});
+  assert.deepEqual(relativeFinancialPeriod("mes pasado",new Date("2027-01-01T06:00:00Z")),{from:"2026-12-01",to:"2026-12-31"});
+  assert.equal(relativeFinancialPeriod("del 5 al 10 de este mes",clock),null);
+  console.log("PASS C4.3.1 relative calendar, Bogotá rollover and explicit dates");
   console.log("PASS personal totals for Web and WhatsApp and explicit foreign write destination blocked");
   for (const source of ["WEB","WHATSAPP"]) {
     const base = {...contextA, source, personal:true, householdName:"Mis finanzas", conversationKey:"C35-write-"+source};

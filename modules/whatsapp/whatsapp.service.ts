@@ -488,6 +488,7 @@ function renderAgentResult(
         return `Reglas de reparto: ${data.map((rule) => rule.name).join(", ") || "ninguna"}.`;
       }
       if (result.operation === "GET_INCOMES") {
+        if (result.message) return result.message;
         const data = (result as AgentReadResult).data as IncomeListResult;
         return `Ingresos encontrados: ${data.incomes.length}. Total: ${formatCopMoney(data.summary.totalIncome)}.`;
       }

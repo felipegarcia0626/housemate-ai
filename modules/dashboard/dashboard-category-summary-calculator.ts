@@ -127,6 +127,7 @@ function money(cents: bigint): number {
 export function calculatePeriodExpenseCategorySummary(
   data: CategorySummaryCalculationData,
   input: CategorySummaryCalculationInput,
+  strictLevel = false,
 ): PeriodExpenseCategorySummary {
   const byId = categoryMap(data.categories);
   let selected: DashboardCategoryTaxonomyRow | null = null;
@@ -134,15 +135,16 @@ export function calculatePeriodExpenseCategorySummary(
     const normalized = normalizeCategoryName(input.categoryName);
     const candidates = data.categories.filter((row) =>
       row.movementType === "EXPENSE" &&
-      row.level === input.level &&
+      (strictLevel ? row.level === input.level : row.level === "MACRO" || row.level === "MICRO") &&
       normalizeCategoryName(row.name) === normalized,
     );
     if (candidates.length > 1) return failure(input, "CATEGORY_AMBIGUOUS");
     if (candidates.length === 0) return failure(input, "CATEGORY_UNRESOLVED");
     selected = candidates[0];
-    if (!canSelect(selected, input.level, byId)) {
+    if (!canSelect(selected, selected.level as ExpenseCategorySummaryLevel, byId)) {
       return failure(input, "CATEGORY_INACTIVE");
     }
+    input = { ...input, level: selected.level as ExpenseCategorySummaryLevel };
   }
 
   const attributed = calculateExpenseCategoryAttribution(data.expenses);

@@ -2454,6 +2454,7 @@ function HomePageContent() {
     }
 
     if (result.operation === "GET_INCOMES") {
+      if (result.message) return result.message;
       const value = result.data as {
         incomes?: {
           amount?: number;

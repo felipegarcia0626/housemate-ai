@@ -1,3 +1,4 @@
+import { financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
 import { createExpenseTool } from "./tools/create-expense.tool";
 import {
   confirmAgentProposal,
@@ -110,6 +111,19 @@ async function getCategoriesTool(
   return movementType === undefined
     ? getCategoriesToolFromTool(context)
     : getCategoriesToolFromTool(context, movementType);
+}
+
+async function resolveReadCategory(context: AgentContext, movementType: CategoryMovementType, categoryName: string, level?: "MACRO" | "MICRO") {
+  const categories = await getCategoriesTool(context, movementType);
+  const name = normalizeCategoryName(categoryName);
+  const candidates = new Map<string, { label: string; level: "MACRO" | "MICRO" }>();
+  for (const category of categories) {
+    if (level !== "MICRO" && normalizeCategoryName(category.macroName) === name) candidates.set(category.macroId, { label: category.macroName, level: "MACRO" });
+    if (level !== "MACRO" && normalizeCategoryName(category.name) === name) candidates.set(category.id, { label: category.name, level: "MICRO" });
+  }
+  if (candidates.size !== 1) return { error: candidates.size ? periodCategoryFailureMessage("CATEGORY_AMBIGUOUS") : "No encontré esa categoría." } as const;
+  const [id, category] = [...candidates.entries()][0];
+  return { label: category.label, filters: category.level === "MACRO" ? { macroId: id, categoryId: undefined } : { categoryId: id } } as const;
 }
 
 function isConfirmation(message: string): boolean {
@@ -2451,6 +2465,7 @@ export async function processAgentMessage(
   context: AgentContext,
   input: AgentMessageInput,
   interpreter: Interpreter = interpretExpenseMessage,
+  now: Date = new Date(),
 ): Promise<AgentMessageResult> {
   await assertAgentExecutionCurrent(context);
   const message = input.message.trim();
@@ -3124,6 +3139,24 @@ export async function processAgentMessage(
     return clarification([], "Selecciona o cambia al hogar de destino antes de registrar el movimiento.");
   }
 
+  const relativePeriod = relativeFinancialPeriod(message, now);
+  const focus = financialQueryFocus(message);
+  const balanceFirst = /\b(balance|resultado econ[oó]mico|neto financiero)\b/i.test(message) && !/\bresum\w*\b/i.test(message);
+  const explicitLevel = /\b(?:categor[ií]a\s+(macro|micro)|(macro|micro)categor[ií]a)\b/i.exec(message);
+  const requestedCategoryLevel = (explicitLevel?.[1] ?? explicitLevel?.[2])?.toUpperCase() as "MACRO" | "MICRO" | undefined;
+  if (interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ||
+      interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
+    if (interpretation.arguments && typeof interpretation.arguments === "object" && !Array.isArray(interpretation.arguments)) {
+      const args = interpretation.arguments as Record<string, unknown>;
+      const levelField = interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ? "categoryLevel" : "level";
+      interpretation = { ...interpretation, arguments: { ...args, ...relativePeriod,
+        ...(requestedCategoryLevel ? { [levelField]: requestedCategoryLevel } : typeof args.categoryName === "string" && args.categoryName.trim() && args[levelField] == null ? { [levelField]: "MACRO" } : {}),
+      } };
+    }
+  } else if (relativePeriod && (interpretation.kind === "GET_EXPENSES" || interpretation.kind === "GET_INCOMES" || interpretation.kind === "GET_BALANCE")) {
+    interpretation = { ...interpretation, filters: { ...interpretation.filters, ...relativePeriod } };
+  }
+
   if (context.personal) {
     const byHousehold = /(?:por|entre)\s+(?:hogares?|households?)/i.test(input.message);
     const comparePrevious = /compar|per[ií]odo anterior/i.test(input.message);
@@ -3132,23 +3165,24 @@ export async function processAgentMessage(
       const filters = interpretation.filters ?? {};
       if (filters.memberId) return clarification([], "Mis finanzas muestra exclusivamente tus propias atribuciones.");
       return getPersonalFinancesTool(context, {
-        from: filters.from, to: filters.to, originName: filters.originName,
-        categoryId: filters.categoryId, categoryName: filters.categoryName,
+        from: filters.from, to: filters.to, kind: focus, originName: filters.originName,
+        level: requestedCategoryLevel,
+        categoryId: filters.categoryName ? undefined : filters.categoryId, categoryName: filters.categoryName,
         search: filters.search, minAmount: filters.minAmount, maxAmount: filters.maxAmount,
-      }, { byHousehold, comparePrevious });
+      }, { byHousehold, comparePrevious, balanceFirst, strictCategoryLevel: Boolean(requestedCategoryLevel) });
     }
     if (interpretation.kind === "GET_EXPENSES" || interpretation.kind === "GET_INCOMES") {
       const filters = interpretation.filters;
       if (filters.memberId) return clarification([], "Mis finanzas muestra exclusivamente tus propias atribuciones.");
-      const expense = interpretation.kind === "GET_EXPENSES";
+      const expense = (focus ?? (interpretation.kind === "GET_EXPENSES" ? "expense" : "income")) === "expense";
       return getPersonalFinancesTool(context, {
         from: filters.from, to: filters.to, kind: expense ? "expense" : "income",
-        categoryId: filters.categoryId, categoryName: filters.categoryName, originName: filters.originName,
-        level: categoryRanking ? (/macrocategor/i.test(input.message) ? "MACRO" : "MICRO") : undefined,
+        categoryId: filters.categoryName ? undefined : filters.categoryId, categoryName: filters.categoryName, originName: filters.originName,
+        level: requestedCategoryLevel ?? (categoryRanking ? "MICRO" : undefined),
         search: filters.search ?? ("merchant" in filters ? filters.merchant : undefined),
         minAmount: "minAmount" in filters ? filters.minAmount : undefined,
         maxAmount: "maxAmount" in filters ? filters.maxAmount : undefined,
-      }, { showItems: true, byHousehold, comparePrevious });
+      }, { showItems: !/\b(cu[aá]nto|total|importe|suma)\b/i.test(message) || /\b(recientes|lista|movimientos|detalle)\b/i.test(message), byHousehold, comparePrevious, balanceFirst, strictCategoryLevel: Boolean(requestedCategoryLevel) });
     }
     if (interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ||
         interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
@@ -3158,10 +3192,31 @@ export async function processAgentMessage(
       const args = raw as Record<string, unknown>;
       if (typeof args.from !== "string" || typeof args.to !== "string") return clarification([], "Indica las fechas inicial y final.");
       return getPersonalFinancesTool(context, {
-        from: args.from, to: args.to, kind: isCategory ? "expense" : undefined,
-        level: (isCategory ? args.level : args.categoryLevel) ?? undefined,
+        from: args.from, to: args.to, kind: focus ?? (isCategory ? "expense" : undefined),
+        level: requestedCategoryLevel ?? ((isCategory ? args.level : args.categoryLevel) ?? undefined),
         categoryName: args.categoryName ?? undefined, originName: args.originName ?? undefined,
-      }, { byHousehold, comparePrevious });
+      }, { byHousehold, comparePrevious, balanceFirst, strictCategoryLevel: Boolean(requestedCategoryLevel) });
+    }
+  }
+
+  if ((interpretation.kind === "GET_EXPENSES" || interpretation.kind === "GET_INCOMES") && focus && /\b(cu[aá]nto|total|importe|suma)\b/i.test(message)) {
+    const filters = interpretation.filters;
+    if (filters.from && filters.to && !filters.categoryName && !filters.categoryId && !filters.memberId && !filters.search && !("merchant" in filters && filters.merchant) && !("minAmount" in filters && filters.minAmount !== undefined) && !("maxAmount" in filters && filters.maxAmount !== undefined)) {
+      interpretation = { kind: "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL", responseId: "", callId: "", arguments: { from: filters.from, to: filters.to, categoryLevel: null, categoryName: null } };
+    }
+  }
+  // A named category is resolved by the backend even if the model selected a list intent.
+  if (interpretation.kind === "GET_EXPENSES" && interpretation.filters.categoryName && interpretation.filters.from && interpretation.filters.to && !interpretation.filters.memberId && !interpretation.filters.merchant && !interpretation.filters.search && interpretation.filters.minAmount === undefined && interpretation.filters.maxAmount === undefined) {
+    const filters = interpretation.filters;
+    interpretation = {
+      kind: "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL", responseId: "", callId: "",
+      arguments: { from: filters.from, to: filters.to, level: requestedCategoryLevel ?? "MACRO", categoryName: filters.categoryName },
+    };
+  }
+  if (focus === "income" && interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" && interpretation.arguments && typeof interpretation.arguments === "object") {
+    const args = interpretation.arguments as Record<string, unknown>;
+    if (typeof args.categoryName === "string" && typeof args.from === "string" && typeof args.to === "string") {
+      interpretation = { kind: "GET_INCOMES", filters: { from: args.from, to: args.to, categoryName: args.categoryName } };
     }
   }
 
@@ -3170,8 +3225,9 @@ export async function processAgentMessage(
     const summary: PeriodFinancialSummary = await getPeriodFinancialSummaryTool(
       context,
       applyExplicitPeriodCategoryFilter(withoutPersonalOrigin(interpretation.arguments), input.message),
+      undefined, Boolean(requestedCategoryLevel),
     );
-    const explanation = summary.complete
+    const explanation = summary.complete && !focus
       ? await explainPeriodFinancialSummary(interpretation, summary)
       : null;
     let message: string;
@@ -3188,7 +3244,13 @@ export async function processAgentMessage(
         `Período ${summary.from} a ${summary.to} (fechas incluidas).`,
         `Ingresos: ${formatCopMoney(summary.totalIncome!)}. Gastos confirmados: ${formatCopMoney(summary.totalSpent!)}. Neto financiero (ingresos menos gastos): ${formatCopMoney(summary.netAmount!)}. Movimientos: ${summary.movementCount}.`,
       ];
+      if (focus) {
+        lines[1] = focus === "expense"
+          ? `Gastos confirmados: ${formatCopMoney(summary.totalSpent!)} (${summary.expenseCount}).`
+          : `Ingresos: ${formatCopMoney(summary.totalIncome!)} (${summary.incomeCount}).`;
+      }
       if (summary.categorySummary) {
+        if (focus === "expense" && summary.categorySummary.matchedCategory) lines.splice(1, 1);
         lines.push(...periodCategoryDetailLines(summary.categorySummary));
       }
       if (explanation) lines.push(explanation);
@@ -3205,14 +3267,14 @@ export async function processAgentMessage(
   if (interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
     await assertAgentExecutionCurrent(context);
     const summary: PeriodExpenseCategorySummary =
-      await getPeriodExpenseCategorySummaryTool(context, withoutPersonalOrigin(interpretation.arguments));
+      await getPeriodExpenseCategorySummaryTool(context, withoutPersonalOrigin(interpretation.arguments), undefined, Boolean(requestedCategoryLevel));
     let message: string;
     if (!summary.complete) {
       message = periodCategoryFailureMessage(summary.failureReason);
     } else {
       const lines = [
         "Período " + summary.from + " a " + summary.to + " (fechas incluidas).",
-        "Total de gastos confirmados: " + formatCopMoney(summary.totalSpent!) + ".",
+        ...(summary.matchedCategory ? [] : ["Total de gastos confirmados: " + formatCopMoney(summary.totalSpent!) + "."]),
       ];
       lines.push(...periodCategoryDetailLines(summary));
       message = lines.join("\n");
@@ -3256,18 +3318,31 @@ export async function processAgentMessage(
   }
   if (interpretation.kind === "GET_EXPENSES") {
     await assertAgentExecutionCurrent(context);
+    const { categoryName, originName: _origin, ...filters } = interpretation.filters;
+    if (categoryName) {
+      const selected = await resolveReadCategory(context, "EXPENSE", categoryName, requestedCategoryLevel);
+      if ("error" in selected) return clarification([], selected.error);
+      return { type: "READ_RESULT", operation: "GET_EXPENSES", data: await getExpensesTool(context, { ...filters, ...selected.filters }) };
+    }
     return {
       type: "READ_RESULT",
       operation: "GET_EXPENSES",
-      data: await getExpensesTool(context, interpretation.filters),
+      data: await getExpensesTool(context, filters),
     };
   }
   if (interpretation.kind === "GET_INCOMES") {
     await assertAgentExecutionCurrent(context);
+    const { categoryName, originName: _origin, ...filters } = interpretation.filters;
+    if (categoryName) {
+      const selected = await resolveReadCategory(context, "INCOME", categoryName, requestedCategoryLevel);
+      if ("error" in selected) return clarification([], selected.error);
+      const data = await getIncomesTool(context, { ...filters, ...selected.filters });
+      return { type: "READ_RESULT", operation: "GET_INCOMES", data, message: `Ingresos en ${selected.label}: ${formatCopMoney(data.summary.totalIncome)} (${data.pagination.total}).` };
+    }
     return {
       type: "READ_RESULT",
       operation: "GET_INCOMES",
-      data: await getIncomesTool(context, interpretation.filters),
+      data: await getIncomesTool(context, filters),
     };
   }
   if (interpretation.kind === "GET_BALANCE") {

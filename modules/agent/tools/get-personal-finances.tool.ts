@@ -1,4 +1,7 @@
-import { getAgentPersonalReport } from "@/modules/personal-finances/agent-personal-finance.service";
+import {
+  AmbiguousPersonalCategoryError,
+  getAgentPersonalReport,
+} from "@/modules/personal-finances/agent-personal-finance.service";
 import type { AgentContext, AgentMessageResult } from "../agent.types";
 import { formatCopMoney } from "../agent-presentation";
 
@@ -17,29 +20,35 @@ export async function getPersonalFinancesTool(
     showItems?: boolean;
     byHousehold?: boolean;
     comparePrevious?: boolean;
+    strictCategoryLevel?: boolean;
+    balanceFirst?: boolean;
   } = {},
 ): Promise<AgentMessageResult> {
   try {
-    const { query, data } = await getAgentPersonalReport(context, input);
+    const { query, data } = await getAgentPersonalReport(
+      context,
+      input,
+      options.strictCategoryLevel,
+    );
     const lines = [
       "Mis finanzas" + (query.originName ? " · " + query.originName : "") + ".",
       query.from || query.to
         ? `Período: ${query.from ?? "inicio"} a ${query.to ?? "actualidad"}.`
         : "Todos los períodos.",
     ];
+    if (query.categoryName) lines.push(`Categoría: ${query.categoryName}.`);
+    const economicResult = `Resultado económico personal (ingresos menos gastos): ${money(data.result)}.`;
+    if (!query.kind && options.balanceFirst) lines.push(economicResult);
     if (query.kind !== "expense")
       lines.push(`Tus ingresos: ${money(data.income)} (${data.income_count}).`);
     if (query.kind !== "income")
       lines.push(
         `Tus gastos atribuibles: ${money(data.expense)} (${data.expense_count}).`,
       );
-    if (!query.kind)
-      lines.push(
-        `Resultado económico personal (ingresos menos gastos): ${money(data.result)}.`,
-      );
+    if (!query.kind && !options.balanceFirst) lines.push(economicResult);
     if (data.income_count + data.expense_count === 0)
       lines.push("No hay movimientos con esos criterios.");
-    if (query.level || query.categoryName) {
+    if (query.level && !query.categoryName) {
       for (const entry of data.by_category.slice(0, 10))
         lines.push(
           `${entry.kind === "expense" ? "Gasto" : "Ingreso"} · ${entry.category_name ?? "Sin categoría"}: ${money(entry.amount)}.`,
@@ -64,8 +73,14 @@ export async function getPersonalFinancesTool(
         from: previousFrom,
         to: previousTo,
       });
+      const amounts =
+        query.kind === "expense"
+          ? `gastos atribuibles ${money(previous.data.expense)}`
+          : query.kind === "income"
+            ? `ingresos ${money(previous.data.income)}`
+            : `ingresos ${money(previous.data.income)}, gastos atribuibles ${money(previous.data.expense)}; resultado ${money(previous.data.result)}`;
       lines.push(
-        `Período anterior equivalente (${previousFrom} a ${previousTo}): ingresos ${money(previous.data.income)}, gastos atribuibles ${money(previous.data.expense)}; resultado ${money(previous.data.result)}.`,
+        `Período anterior equivalente (${previousFrom} a ${previousTo}): ${amounts}.`,
       );
     }
     if (options.showItems) {
@@ -84,12 +99,14 @@ export async function getPersonalFinancesTool(
       data,
       message: lines.join("\n"),
     };
-  } catch {
+  } catch (error) {
     return {
       type: "CLARIFICATION_REQUIRED",
       missingFields: [],
       message:
-        "No pude completar la consulta personal. Verifica el período, el hogar o la categoría y vuelve a intentarlo.",
+        error instanceof AmbiguousPersonalCategoryError
+          ? "El nombre coincide con más de una categoría. Especifica la categoría que deseas consultar."
+          : "No pude completar la consulta personal. Verifica el período, el hogar o la categoría y vuelve a intentarlo.",
     };
   }
 }

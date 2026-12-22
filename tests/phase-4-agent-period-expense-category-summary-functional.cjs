@@ -6,6 +6,7 @@ const ts = require("typescript");
 const root = path.resolve(__dirname, "..");
 const file = (relative) => path.join(root, relative);
 const paths = {
+  queryIntent: file("modules/agent/financial-query-intent.ts"),
   adapter: file("infrastructure/openai/openai.adapter.ts"),
   agentTypes: file("modules/agent/agent.types.ts"),
   presentation: file("modules/agent/agent-presentation.ts"),
@@ -398,6 +399,23 @@ async function main() {
   assert.deepEqual(match.matchedCategory, {
     categoryName: "Alimentación", amount: 1504, isActive: true,
   });
+  const wrongLevel = await fixture().tool.getPeriodExpenseCategorySummaryTool(context, {
+    ...interval, level: "MICRO", categoryName: "Alimentacion",
+  });
+  assert.equal(wrongLevel.complete, true);
+  assert.equal(wrongLevel.level, "MACRO");
+  assert.deepEqual(wrongLevel.matchedCategory, match.matchedCategory);
+  for (const source of ["WEB","WHATSAPP"]) {
+    const selected = {...context,source,whatsappExecution:{assertCurrent:async()=>{}}};
+    const flow=fixture().load(paths.conversation);
+    const responses=[];
+    for (const level of ["MICRO","MACRO"]) {
+      responses.push(await flow.processAgentMessage(selected,{message:"¿Cuánto gasté este mes en alimentación?"},async()=>({kind:"GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL",responseId:"fixture",callId:"fixture",arguments:{from:"2023-10-01",to:"2023-10-31",level,categoryName:"Alimentación",originName:null}}),new Date("2026-10-16T12:00:00Z")));
+    }
+    assert.equal(responses[0].data.from,"2026-10-01");
+    assert.deepEqual(responses[0].data.matchedCategory,responses[1].data.matchedCategory);
+    assert.match(responses[0].message,/Gasto en Alimentación/);
+  }
   const ambiguous = await fixture().tool.getPeriodExpenseCategorySummaryTool(context, {
     ...interval, categoryName: "cafe",
   });

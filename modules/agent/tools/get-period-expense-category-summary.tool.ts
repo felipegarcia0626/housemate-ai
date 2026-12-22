@@ -103,6 +103,7 @@ export async function getPeriodExpenseCategorySummaryTool(
   } = {
     loadData: getPeriodExpenseCategoryData,
   },
+  strictCategoryLevel = false,
 ): Promise<PeriodExpenseCategorySummary> {
   const parsed = parsePeriodExpenseCategorySummaryArgumentsResult(args);
   const interval = parsed.arguments;
@@ -137,7 +138,7 @@ export async function getPeriodExpenseCategorySummaryTool(
     ]);
     if (controller.signal.aborted) throw new Error("Expense category summary timed out.");
     validatePeriodExpenseCategoryData(data);
-    return calculatePeriodExpenseCategorySummary(data, interval);
+    return calculatePeriodExpenseCategorySummary(data, interval, strictCategoryLevel);
   } catch {
     return incomplete(interval, "INCOMPLETE");
   } finally {

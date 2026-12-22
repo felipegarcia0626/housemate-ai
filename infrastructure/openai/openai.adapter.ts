@@ -1,3 +1,5 @@
+import { financialToday } from "@/modules/agent/financial-query-intent";
+
 type ExpenseReadFilters = {
   originName?: string;
   search?: string;
@@ -320,7 +322,7 @@ const responseSchema = {
   ],
 } as const;
 
-const systemPrompt = `For a request for income, confirmed expenses and net amount over a period, call get_period_financial_summary with inclusive from and to dates and categoryLevel=null, categoryName=null. If that request also asks for category spending or a category ranking, call the same financial tool with categoryLevel MACRO or MICRO and categoryName set to the exact requested name or null for a ranking; the backend combines these in one expense read. For category-only requests, call get_period_expense_category_summary with inclusive dates, level MACRO or MICRO, and an exact categoryName or null for the full ranking. Both tools support at most 366 inclusive days. Do not choose category IDs, household, actor or permissions. Use at most one tool call. Otherwise interpret the user's message using only the supported HouseMate
+const systemPrompt = `For a total of expenses, income, balance or combined financial summary over a period, call get_period_financial_summary with inclusive from and to dates and categoryLevel=null, categoryName=null. If that request also asks for category spending or a category ranking, call the same financial tool with categoryLevel MACRO or MICRO and categoryName set to the exact requested name or null for a ranking; the backend combines these in one expense read. For expense-category-only requests, call get_period_expense_category_summary with inclusive dates, level MACRO or MICRO, and an exact categoryName or null for the full ranking. For an income-category-only request return GET_INCOMES with the exact categoryName and period in filters. For named categories, preserve the name and let the backend resolve the hierarchy. Both period tools support at most 366 inclusive days. Do not choose category IDs, household, actor or permissions. Use at most one tool call. Otherwise interpret the user's message using only the supported HouseMate
 intents: create expense, create income, correction, get expenses, get incomes, get balance,
 get categories, get sharing rules, ambiguous movement, or unsupported. Return only the requested JSON
 schema. Use null when a value is absent. Do not invent financial values.
@@ -676,7 +678,7 @@ export async function interpretExpenseMessage(
     });
     throw new OpenAIAdapterError();
   }
-  const currentDate = new Date().toISOString().slice(0, 10);
+  const currentDate = financialToday();
 
   let response: Response;
   try {

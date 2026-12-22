@@ -6,6 +6,7 @@ const ts = require("typescript");
 const root = path.resolve(__dirname, "..");
 const file = (relative) => path.join(root, relative);
 const paths = {
+  queryIntent: file("modules/agent/financial-query-intent.ts"),
   adapter: file("infrastructure/openai/openai.adapter.ts"),
   agentTypes: file("modules/agent/agent.types.ts"),
   presentation: file("modules/agent/agent-presentation.ts"),
@@ -22,7 +23,7 @@ const paths = {
   tool: file("modules/agent/tools/get-period-financial-summary.tool.ts"),
 };
 const realFiles = new Set([
-  paths.adapter, paths.agentTypes, paths.conversation, paths.repository,
+  paths.queryIntent, paths.adapter, paths.agentTypes, paths.conversation, paths.repository,
   paths.presentation, paths.service, paths.dashboardTypes, paths.validation,
   paths.categoryCalculator, paths.dashboardCalculator, paths.categoryTypes, paths.tool,
 ]);
