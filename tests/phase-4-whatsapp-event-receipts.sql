@@ -10,11 +10,11 @@ END;
 $$;
 
 INSERT INTO auth.users(id,email,email_confirmed_at)
-VALUES('46000000-0046-4000-8000-000000000001','receipt@example.test',now());
+VALUES('46000000-0146-4000-8000-000000000001','receipt@example.test',now());
 INSERT INTO public.tb_users(id,auth_user_id,display_name,external_identifier)
-VALUES('46000000-0046-4000-8000-000000000001','46000000-0046-4000-8000-000000000001','Receipt fixture','19990000461');
+VALUES('46000000-0146-4000-8000-000000000001','46000000-0146-4000-8000-000000000001','Receipt fixture','19990000461');
 INSERT INTO public.tb_whatsapp_links(user_id,sender,status,authorization_version,verified_at)
-VALUES('46000000-0046-4000-8000-000000000001','19990000461','ACTIVE',1,now());
+VALUES('46000000-0146-4000-8000-000000000001','19990000461','ACTIVE',1,now());
 
 CREATE FUNCTION pg_temp.receipt_status(r JSONB,s TEXT) RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
@@ -24,7 +24,7 @@ $$;
 
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE t UUID:='46000000-0046-4000-8000-000000000002'; r JSONB;
+DECLARE t UUID:='46000000-0146-4000-8000-000000000002'; r JSONB;
 BEGIN
   r:=public.fn_claim_whatsapp_event('receipt-one','19990000461','123456',repeat('a',64),t);
   PERFORM pg_temp.receipt_status(r,'CLAIMED');

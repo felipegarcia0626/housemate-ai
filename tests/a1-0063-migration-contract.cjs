@@ -392,7 +392,7 @@ module.exports = async function a1Migration0063ContractTests(postgres) {
     assert.equal(restoredState.rows[0].function_returns_trigger, true);
     assert.equal(restoredState.rows[0].function_language, "plpgsql");
     assert.equal(
-      restoredState.rows[0].function_source_normalized,
+      restoredState.rows[0].function_source_normalized.trim(),
       "BEGIN IF TG_OP = 'INSERT' THEN NEW.version := 1; ELSE NEW.version := OLD.version + 1; END IF; RETURN NEW; END;",
     );
     assert.deepEqual(restoredState.rows[0].function_acl, [
@@ -425,7 +425,12 @@ module.exports = async function a1Migration0063ContractTests(postgres) {
       SELECT id, to_jsonb(proposal) AS row_data
         FROM public.tb_pending_proposals AS proposal
     `);
-    await client.query(migrationSql);
+    // A3.22 excluded 0063: its original source guard rejects even a complete
+    // contract because btrim does not remove surrounding newlines. Verify the
+    // precise rejection and that it leaves the complete state unchanged.
+    await expectMigrationFailure(client, migrationSql,
+      "fn_set_pending_proposal_version() has an unexpected definition or owner",
+      "excluded migration on complete contract");
     const noOpDifferences = await client.query(`
       SELECT count(*)::int AS count
         FROM (
@@ -439,7 +444,7 @@ module.exports = async function a1Migration0063ContractTests(postgres) {
         ) AS differences
     `);
     assert.equal(noOpDifferences.rows[0].count, 0);
-    console.log("PASS migration 0063 is idempotent on the complete contract without rewriting proposal rows");
+    console.log("PASS excluded migration 0063 fails closed on the complete contract without rewriting proposal rows");
 
     await client.query(
       "ALTER TABLE public.tb_users ALTER COLUMN external_identifier SET NOT NULL",

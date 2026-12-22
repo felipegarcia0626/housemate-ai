@@ -640,6 +640,12 @@ async function runHarness() {
 
   global.fetch = async (url, init) => {
     sentMessages.push({ url, init });
+    assert.equal(url, "https://graph.facebook.com/v25.0/phone-1/messages");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.Authorization, "Bearer access-token");
+    const payload = JSON.parse(init.body);
+    assert.equal(payload.messaging_product, "whatsapp");
+    assert.equal(payload.type, "text");
     assert.ok(init.signal, "Outbound must have a bounded timeout");
     if (outboundMode === "delay") {
       outboundStarted?.();

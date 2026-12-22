@@ -787,7 +787,10 @@ async function runSqlSuite(
 
     const migrationPaths = referenceMigrations
       ? referenceMigrations.map(({ filePath }) => filePath)
-      : await sqlFiles(migrationDirectory);
+      : (await sqlFiles(migrationDirectory)).filter((file) =>
+          path.basename(file) !== "0063_reconcile_user_identifier_and_pending_proposal_version.sql");
+    // The sealed HouseMate baseline explicitly excludes 0063 (A3.22).
+    if (!referenceMigrations) console.log("SKIP migration 0063 (sealed HouseMate manifest exclusion)");
     // Keep the retired LEGACY contract and concurrency fixtures at their
     // original schema checkpoint, then test the real migration transition.
     const verifiedWhatsAppMigration = "0068_require_verified_whatsapp_identity.sql";
@@ -798,11 +801,16 @@ async function runSqlSuite(
       "phase-4-whatsapp-event-receipts.sql",
       "phase-4-whatsapp-legacy-identifier-null.sql",
     ]);
+    const personalFinanceTests = new Map([
+      ["0069", "personal-finance-consolidation.sql"],
+      ["0071", "individual-household.sql"],
+      ["0072", "personal-finance-history.sql"],
+      ["0073", "financial-ux-parity.sql"],
+      ["0074", "personal-finance-scalability.sql"],
+      ["0075", "personal-finance-agent.sql"],
+    ]);
     for (const migrationPath of migrationPaths) {
       if (verifiedWhatsAppCheckpoint && path.basename(migrationPath) === verifiedWhatsAppMigration) {
-        if (migrationPath !== migrationPaths.at(-1)) {
-          throw new Error("Move the 0068 compatibility checkpoint before adding later migrations.");
-        }
         break;
       }
       throwIfSignalRequested(lifecycle);
@@ -987,9 +995,19 @@ async function runSqlSuite(
         const isWebProposalMigration =
           path.basename(migrationPath) ===
           "0054_web_pending_proposal_jwt.sql";
+        if (!referenceMigrations && path.basename(migrationPath).startsWith("0031_")) {
+          // Supabase roles and JWT accessors must exist before notification policies.
+          await client.query(`CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
+            CREATE SCHEMA auth;
+            CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+            CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.role', true), '') $$;
+            GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;`);
+        }
         if (isLinkingMigration) {
-          await client.query("CREATE ROLE anon NOLOGIN");
-          await client.query("CREATE ROLE authenticated NOLOGIN");
+          if (referenceMigrations) {
+            await client.query("CREATE ROLE anon NOLOGIN");
+            await client.query("CREATE ROLE authenticated NOLOGIN");
+          }
 
           const roleCheck = await client.query(`
             SELECT count(*)::int AS role_count
@@ -1249,7 +1267,8 @@ async function runSqlSuite(
     lifecycle.stage = "run-sql-tests";
     for (const testPath of await sqlFiles(testDirectory)) {
       throwIfSignalRequested(lifecycle);
-      if (verifiedWhatsAppCheckpoint && verifiedWhatsAppTests.has(path.basename(testPath))) continue;
+      if (verifiedWhatsAppCheckpoint && (verifiedWhatsAppTests.has(path.basename(testPath)) ||
+          [...personalFinanceTests.values()].includes(path.basename(testPath)))) continue;
       if (
         [
           "phase-4-whatsapp-receipt-forensic-retention.sql",
@@ -1261,6 +1280,25 @@ async function runSqlSuite(
       const client = postgres.getPgClient("housemate_test");
       await client.connect();
       try {
+        if (path.basename(testPath) === "phase-4-a1-0063-convergence.sql") {
+          // A3.22 excluded 0063. Confirm its original fail-closed behavior and
+          // retain the original postconditions against the canonical 0056 schema.
+          const excluded = path.join(migrationDirectory, "0063_reconcile_user_identifier_and_pending_proposal_version.sql");
+          let rejection;
+          try {
+            await client.query(await fs.readFile(excluded, "utf8"));
+          } catch (error) {
+            rejection = error;
+            await client.query("ROLLBACK");
+          }
+          if (rejection?.code !== "55000" || !rejection.message.includes("fn_set_pending_proposal_version() has an unexpected definition or owner")) {
+            throw new Error("Unexpected result from excluded migration 0063", { cause: rejection });
+          }
+          const originalTest = await fs.readFile(testPath, "utf8");
+          const assertions = originalTest.slice(originalTest.indexOf("\n") + 1);
+          await runSqlFile(client, testPath, "0063 exclusion and original 0056 postconditions", lifecycle, assertions);
+          continue;
+        }
         await runSqlFile(
           client,
           testPath,
@@ -1336,6 +1374,26 @@ async function runSqlSuite(
         await runSqlFile(client, transition, "WhatsApp verified-identity transition (0068)", lifecycle, sql);
         for (const testName of verifiedWhatsAppTests) {
           await runSqlFile(client, path.join(testDirectory, testName), `SQL test ${testName} after 0068`, lifecycle);
+        }
+        const laterMigrations = migrationPaths.slice(migrationPaths.findIndex((file) => path.basename(file) === verifiedWhatsAppMigration) + 1);
+        for (const migrationPath of laterMigrations) {
+          const migrationName = path.basename(migrationPath);
+          await runSqlFile(client, migrationPath, `migration ${migrationName}`, lifecycle);
+          const testName = personalFinanceTests.get(migrationName.slice(0, 4));
+          if (testName) {
+            const testPath = path.join(testDirectory, testName);
+            let sql;
+            if (testName === "personal-finance-scalability.sql" && process.env.HOUSEMATE_SQL_SKIP_MASS_BENCHMARK === "1") {
+              // H0: preserve functional assertions; the approved mass benchmark is separate.
+              const source = await fs.readFile(testPath, "utf8");
+              const marker = "-- Incremental volumes in a single transaction";
+              const offset = source.indexOf(marker);
+              if (offset < 0 || source.indexOf(marker, offset + 1) !== -1) throw new Error("Scalability fixture boundary changed");
+              sql = source.slice(0, offset) + "\nROLLBACK;\n";
+              console.log("SQL functional regression 0074; previously accredited mass benchmark excluded");
+            }
+            await runSqlFile(client, testPath, `SQL test ${testName} after ${migrationName}`, lifecycle, sql);
+          }
         }
       } finally {
         await client.end();

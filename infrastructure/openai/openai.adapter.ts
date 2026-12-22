@@ -690,7 +690,8 @@ export async function interpretExpenseMessage(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
+        reasoning: { effort: "none" },
         max_output_tokens: 700,
         parallel_tool_calls: false,
         tools: [periodFinancialTool, periodExpenseCategoryTool],
@@ -828,7 +829,8 @@ export async function explainPeriodFinancialSummary(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
+        reasoning: { effort: "none" },
         previous_response_id: call.responseId,
         max_output_tokens: 180,
         tool_choice: "none",

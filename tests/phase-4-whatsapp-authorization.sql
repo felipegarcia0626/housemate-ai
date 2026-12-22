@@ -12,11 +12,11 @@ INSERT INTO auth.users(id,email,email_confirmed_at)
 SELECT ('44000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'authorization@example.test',now() FROM generate_series(1,4) i;
 INSERT INTO public.tb_users(id,auth_user_id,display_name,external_identifier)
 SELECT id,id,'Authorization fixture',CASE WHEN right(id::text,1)='1' THEN '19990000201' ELSE 'supabase:'||id END
-FROM auth.users WHERE id::text LIKE '44000000-%';
+FROM auth.users WHERE id::text LIKE '44000000-0000-4000-8000-%';
 INSERT INTO public.tb_households(id,name) VALUES('44000000-0000-4000-8000-000000000099','Authorization fixture');
 INSERT INTO public.tb_household_members(id,user_id,household_id,display_name,role,status)
 SELECT id,id,'44000000-0000-4000-8000-000000000099','Authorization fixture',CASE WHEN right(id::text,1)='1' THEN 'OWNER' ELSE 'MEMBER' END,'ACTIVE'
-FROM public.tb_users WHERE id::text LIKE '44000000-%';
+FROM public.tb_users WHERE id::text LIKE '44000000-0000-4000-8000-%';
 
 CREATE FUNCTION pg_temp.authorization_status(result JSONB, expected TEXT) RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN

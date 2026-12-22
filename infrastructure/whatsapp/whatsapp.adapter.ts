@@ -163,7 +163,7 @@ export async function sendWhatsAppText(
   let response: Response;
   try {
     response = await fetch(
-      `https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`,
+      `https://graph.facebook.com/v25.0/${encodeURIComponent(phoneNumberId)}/messages`,
       {
         method: "POST",
         signal: AbortSignal.timeout(20_000),

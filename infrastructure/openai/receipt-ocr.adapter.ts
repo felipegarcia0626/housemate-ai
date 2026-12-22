@@ -108,7 +108,8 @@ export async function analyzeReceiptImage(input: {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
+        reasoning: { effort: "none" },
         input: [
           {
             role: "user",
