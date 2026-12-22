@@ -907,7 +907,8 @@ function categoryCreationName(value: string | null): string | null {
     .map((part) => part.trim())
     .filter(Boolean);
   const name = (parts.at(-1) ?? value).trim();
-  return name ? name : null;
+  if (!name || looksLikeMovementRequest(name) || /^\d+$/.test(name) || /^(?:quiero\s+)?(?:registrar|registra|anotar|anota|agregar|agrega)\b/.test(normalizeOperationMessage(name))) return null;
+  return name;
 }
 
 function isPendingCategoryCreation(value: unknown): value is PendingCategoryCreation {
@@ -1020,6 +1021,13 @@ async function confirmPendingCategoryCreation(
     return categoryCreationFailureClarification(
       "Primero selecciona una categoría principal válida.",
     );
+  }
+  if (!categoryCreationName(pendingCategoryCreation.name)) {
+    await updateCategoryDraft(context, draft.id, {
+      ...draft.payload,
+      pendingCategoryCreation: null,
+    }, draft.updatedAt);
+    return categoryClarification(context, "La solicitud anterior no es un nombre de categoría válido. Selecciona una microcategoría:", categoryMovementType(draft.operationType), pendingCategoryCreation.parentMacroId);
   }
 
   let category: HierarchicalCategory;
@@ -1140,9 +1148,11 @@ async function completeCategoryDraft(
         pendingCategoryCreation: null,
         expense: { ...payload.expense, categoryId: currentCategory.id },
       };
+      let splitError: string | undefined;
       if (!nextPayload.expense.splits?.length) {
         const split = await resolveExpenseSplits(context, null, nextPayload.expense.splitRequested);
         nextPayload.expense.splits = split.splits;
+        splitError = split.error;
         if (split.error) nextPayload.expense.splitRequested = true;
       }
       let updatedCategoryDraft: AgentCategoryDraft | null = null;
@@ -1175,7 +1185,7 @@ async function completeCategoryDraft(
             draft.updatedAt,
           );
         }
-        return clarification(["splits"], "¿Cómo quieres repartir el gasto?");
+        return clarification(["splits"], splitError ?? "¿Cómo quieres repartir el gasto?");
       }
       let result: Awaited<ReturnType<typeof createExpenseTool>>;
       try {
@@ -1647,7 +1657,9 @@ async function resolveExpenseSplits(
   if (!members.some((member) => member.id === context.actorMemberId)) return { splits: [], error: "Tu membresía ya no está activa." };
   if (!instructions) {
     if (!splitRequested && members.length === 1) return { splits: [{ householdMemberId: context.actorMemberId, percentage: 100 }] };
-    return { splits: [], error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : "¿Cómo quieres repartir el gasto? Indica quién participa y los porcentajes." };
+    const names = members.map((member) => member.displayName).join(", ");
+    const example = members.length === 2 ? ' Puedes responder "50/50" o indicar el porcentaje de cada integrante.' : "";
+    return { splits: [], error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : `¿Cómo quieres repartir el gasto? Integrantes activos: ${names}. Indica quién participa y los porcentajes.${example}` };
   }
   const resolved: Array<{ householdMemberId: string; basisPoints: bigint }> = [];
   for (const instruction of instructions) {
@@ -1680,6 +1692,12 @@ async function resolveExpenseSplits(
   }
   if (context.personal && (resolved.length !== 1 || resolved[0].householdMemberId !== context.actorMemberId || resolved[0].basisPoints !== BigInt(10000))) return { splits: [], error: "Mis finanzas admite únicamente una cuota propia del 100%." };
   return { splits: resolved.map((item) => ({ householdMemberId: item.householdMemberId, percentage: Number(item.basisPoints) / 100 })) };
+}
+
+async function splitReplyClarification(context: AgentContext, message: string): Promise<AgentMessageResult> {
+  if (context.personal || message.includes("Integrantes activos:")) return clarification(["splits"], message);
+  const members = await listHouseholdMembers({ householdId: context.householdId });
+  return clarification(["splits"], `${message} Integrantes activos: ${members.map((member) => member.displayName).join(", ")}.`);
 }
 
 function looksLikeSplitReply(message: string): boolean {
@@ -1813,7 +1831,7 @@ async function parseSplitReply(
     if (!own && (others.length !== 1 || (!other && (first !== second || first + second !== 100)))) {
       return {
         splits: [], splitInstructions: [],
-        error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : "Indica a qué integrante corresponde cada porcentaje.",
+        error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : `Indica a qué integrante corresponde cada porcentaje. Integrantes activos: ${members.map((member) => member.displayName).join(", ")}.`,
       };
     }
     const self: ExpenseSplitInstruction = { participant: "SELF", name: null, percentage: own ? "100" : String(first), equalShare: false };
@@ -2339,7 +2357,9 @@ async function completeOperationDraft(
       }
       return categoryClarification(
         context,
-        operationPayload.categoryName
+        selectedMacro
+          ? `Reconocí la categoría principal ${selectedMacro.macroName}. Elige la microcategoría:`
+          : operationPayload.categoryName
           ? "No tengo esa categoría disponible. Elige una de estas opciones:"
           : "Claro. ¿En qué categoría lo quieres registrar?",
         "EXPENSE",
@@ -2668,6 +2688,7 @@ export async function processAgentMessage(
     }
     if (activeDraft?.status === "AWAITING_DETAILS") {
       const missingFields = await getDraftMissingFields(context, activeDraft);
+      if (missingFields.length === 1 && missingFields[0] === "splits") return splitReplyClarification(context, "¿Cómo quieres repartir el gasto? Indica los porcentajes.");
       return operationDetailsClarification(
         activeDraft.operationType,
         missingFields,
@@ -2802,6 +2823,9 @@ export async function processAgentMessage(
 
   if (activeDraft?.status === "AWAITING_CATEGORY") {
     const categoryDraft = activeDraft as AgentCategoryDraft;
+    if (categoryDraft.payload.selectedMacroId && looksLikeMovementRequest(message)) {
+      return categoryClarification(context, 'Hay un movimiento pendiente de categoría. Selecciona una opción para terminarlo o escribe "cancelar" para iniciar otro.', categoryMovementType(categoryDraft.operationType), categoryDraft.payload.selectedMacroId ?? null);
+    }
     if (categoryDraft.payload.suggestedCategoryId) {
       const categories = await getCategoriesTool(context, categoryMovementType(categoryDraft.operationType));
       const candidate = categories.find((item) => item.id === categoryDraft.payload.suggestedCategoryId);
@@ -2831,7 +2855,7 @@ export async function processAgentMessage(
     ) {
       const splitReply = await parseSplitReply(context, message, (categoryDraft.payload as CategoryDraftExpensePayload).expense.splitInstructions ?? null);
       if (splitReply) {
-        if (splitReply.error) return clarification(["splits"], splitReply.error);
+        if (splitReply.error) return splitReplyClarification(context, splitReply.error);
         const expensePayload = (categoryDraft.payload as CategoryDraftExpensePayload).expense;
         const nextPayload: CategoryDraftExpensePayload = {
           ...(categoryDraft.payload as CategoryDraftExpensePayload),
@@ -3081,7 +3105,7 @@ export async function processAgentMessage(
     if (activeDraft.operationType === "CREATE_EXPENSE" && (await getDraftMissingFields(context, activeDraft)).includes("splits")) {
       const splitReply = await parseSplitReply(context, message, operationPayload.splitInstructions ?? null);
       if (splitReply) {
-        if (splitReply.error) return clarification(["splits"], splitReply.error);
+        if (splitReply.error) return splitReplyClarification(context, splitReply.error);
         const updatedSplitPayload: AgentOperationDraftPayload = {
           ...operationPayload,
           splitRequested: true,
@@ -3399,7 +3423,9 @@ export async function processAgentMessage(
   if (interpretation.kind === "CREATE_INCOME") {
     const amount = toAmount(interpretation.amount);
     const incomeDate = resolveMovementDate(message, now);
-    const incomeDescription = interpretation.description?.trim() || null;
+    const explicitConcept = message.match(/\bpor concepto de\s+(.+?)(?=\s+(?:el\s+\d|hoy\b|ayer\b|anteayer\b|fecha\b|categor[ií]a\b)|[,;\n]|$)/i)?.[1]?.trim().replace(/[.!?]+$/, "");
+    const incomeDescription = interpretation.description?.trim() || explicitConcept || null;
+    interpretation.description = incomeDescription;
     logIncomeNormalization(
       context,
       interpretation.amount,
@@ -3634,7 +3660,9 @@ export async function processAgentMessage(
     }
     return categoryClarification(
       context,
-      interpretation.categoryName
+      selectedMacro
+        ? `Reconocí la categoría principal ${selectedMacro.macroName}. Elige la microcategoría:`
+        : interpretation.categoryName
         ? "No tengo esa categoría disponible. Elige una de estas opciones:"
         : "Claro. ¿En qué categoría lo quieres registrar?",
       "EXPENSE",

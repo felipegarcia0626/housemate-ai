@@ -357,8 +357,8 @@ message in the canonical income fields: put the received amount in amount, the
 income date in incomeDate, and the income description in incomeDescription or
 description. Do not return null for a canonical field when that value is
 explicitly present. Preserve an income concept such as "salario", "honorarios"
-or "subsidio" in categoryName, but do not duplicate it into description unless
-the user also supplied a description. When an income date is written as DD/MM/YYYY, convert it to
+or "subsidio" in categoryName. An explicitly stated income concept is also a valid
+description (for example "por concepto de salario" means description "salario"); do not ask the user to repeat it. When an income date is written as DD/MM/YYYY, convert it to
 YYYY-MM-DD before returning it in incomeDate. Keep totalAmount reserved for
 expense or ambiguous-movement data and keep date/expenseDate out of the
 income mapping. Extract all explicit income values from one sentence; do not
