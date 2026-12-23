@@ -2406,6 +2406,7 @@ function HomePageContent() {
   }
 
   function presentAgentResult(result: AgentResult): string {
+    if (result.type === "CONFIRMED" && result.message) return result.message;
     const destination = result.destinationHousehold ? `Destino: ${result.destinationHousehold}\n` : "";
     if (result.type === "PROPOSAL_CREATED")
       return destination + presentCreatedProposal(result);

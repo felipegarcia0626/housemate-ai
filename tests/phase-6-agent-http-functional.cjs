@@ -183,6 +183,20 @@ async function main() {
   assert.deepEqual(await json(split), { data: conversationResult });
   console.log("PASS H0.1.2 HTTP preserves controlled context and Web formatted messages");
 
+  for (const outcome of [
+    { type: "CLARIFICATION_REQUIRED", missingFields: [], message: "No tienes ninguna operación pendiente por confirmar." },
+    { type: "CONFIRMED", proposalId: "proposal-1", status: "CONFIRMED", expenseId: "expense-1", expense: {}, message: "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo." },
+    { type: "CONFIRMED", proposalId: "proposal-2", status: "CONFIRMED", incomeId: "income-1", income: {}, message: "✅ Este ingreso ya fue registrado correctamente. No necesitas confirmarlo de nuevo." },
+    { type: "REJECTED", proposalId: "proposal-3", status: "REJECTED", message: "Esta operación fue cancelada y ya no puede confirmarse." },
+  ]) {
+    conversationResult = outcome;
+    const result = await route.POST(jsonRequest(JSON.stringify({ message: "Sí" })));
+    assert.equal(result.status, 200);
+    assert.deepEqual((await json(result)).data, outcome.type === "CONFIRMED" ? { ...outcome, destinationHousehold: "Casa" } : outcome);
+    assert.equal(calls.at(-1).context.householdId, context.householdId);
+  }
+  console.log("PASS H0.1.3 HTTP preserves confirmation-specific messages and controlled context");
+
   for (const request of [
     jsonRequest("{"),
     jsonRequest(""),

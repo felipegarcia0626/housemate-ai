@@ -184,6 +184,28 @@ function looksLikeCorrection(message: string): boolean {
   );
 }
 
+function confirmationMessageResult(
+  result: Awaited<ReturnType<typeof confirmAgentProposal>>,
+  repeated: boolean,
+): AgentMessageResult {
+  if (result.status === "REJECTED") {
+    return { type: "REJECTED", ...result, message: "Esta operación fue cancelada y ya no puede confirmarse." };
+  }
+  if (result.status === "ALREADY_COMPLETED") {
+    return {
+      type: "CONFIRMED",
+      ...result,
+      message: "La propuesta ya fue procesada, pero el ingreso no está disponible para verificarlo.",
+    };
+  }
+  if (!repeated) return { type: "CONFIRMED", ...result };
+  const movement = "expenseId" in result ? "gasto" : "ingreso";
+  return {
+    type: "CONFIRMED",
+    ...result,
+    message: `✅ Este ${movement} ya fue registrado correctamente. No necesitas confirmarlo de nuevo.`,
+  };
+}
 function clarification(
   missingFields: string[],
   message = "Necesito más información para preparar el gasto.",
@@ -2696,14 +2718,7 @@ export async function processAgentMessage(
         const cleanupResult = await deleteDraftIfCurrent(context, activeDraft);
         if (cleanupResult === "DELETED") activeDraft = null;
       }
-      if (result.status === "REJECTED") {
-        return {
-          type: "REJECTED",
-          ...result,
-          message: "La propuesta ya había sido rechazada.",
-        };
-      }
-      return { type: "CONFIRMED", ...result };
+      return confirmationMessageResult(result, proposalForCleanup?.status === "COMPLETED");
     }
     const latestTerminalProposal = await getTerminalProposalForMessage();
     if (
@@ -2723,6 +2738,7 @@ export async function processAgentMessage(
         context,
         undefined,
         activeDraft.operationType === "CREATE_EXPENSE" ? "EXPENSE" : "INCOME",
+        activeDraft.payload.selectedMacroId ?? null,
       );
     }
     if (activeDraft?.status === "AWAITING_OPERATION") {
@@ -2741,16 +2757,9 @@ export async function processAgentMessage(
         context,
         latestTerminalProposal,
       );
-      if (result.status === "REJECTED") {
-        return {
-          type: "REJECTED",
-          ...result,
-          message: "La propuesta ya había sido rechazada.",
-        };
-      }
-      return { type: "CONFIRMED", ...result };
+      return confirmationMessageResult(result, true);
     }
-    return clarification(["proposalId"]);
+    return clarification([], "No tienes ninguna operación pendiente por confirmar.");
   }
   if (isRejection(message)) {
     if (

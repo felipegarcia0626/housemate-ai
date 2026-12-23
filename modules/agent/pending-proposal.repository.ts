@@ -557,26 +557,18 @@ export async function findLatestTerminalProposalForConversation(
     .eq("household_id", householdId)
     .eq("conversation_key", conversationKey)
     .eq("actor_member_id", actorMemberId)
-    .eq("source", source);
+    .eq("source", source)
+    .eq("payload->>actorMemberId", actorMemberId)
+    .eq("payload->>source", source)
+    .in("status", ["COMPLETED", "REJECTED"])
+    .order("resolved_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   if (error) throw persistenceError("read terminal conversation", error);
-
-  const terminalRows = (Array.isArray(data) ? data : [])
-    .filter(
-      (row) => row.status === "COMPLETED" || row.status === "REJECTED",
-    )
-    .filter(
-      (row) =>
-        row.payload.actorMemberId === actorMemberId &&
-        row.payload.source === source,
-    )
-    .sort((left, right) => {
-      const leftResolved = Date.parse(left.resolved_at ?? "");
-      const rightResolved = Date.parse(right.resolved_at ?? "");
-      return rightResolved - leftResolved;
-    });
-
-  return terminalRows[0] ? mapRow(terminalRows[0]) : null;
+  return data ? mapRow(data as PendingProposalRow) : null;
 }
 
 export type PendingExpenseConfirmationStatus =

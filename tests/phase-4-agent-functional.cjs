@@ -234,6 +234,7 @@ function canonicalCategoryName(value) {
 }
 
 function contextualRowValue(row, column) {
+  if (column.startsWith("payload->>")) return row.payload?.[column.slice(10)];
   if (row[column] !== undefined) return row[column];
   if (column === "actor_member_id") return row.payload?.actorMemberId;
   if (column === "source") return row.payload?.source ?? "WEB";
@@ -247,7 +248,7 @@ function normalizedCategoryDraftRow(row) {
 
 function matches(row, filters) {
   return filters.every(
-    ({ column, value }) => contextualRowValue(row, column) === value,
+    ({ column, value }) => Array.isArray(value) ? value.includes(contextualRowValue(row, column)) : contextualRowValue(row, column) === value,
   );
 }
 
@@ -296,6 +297,21 @@ class FakeQuery {
   eq(column, value) {
     this.filters.push({ column, value });
     operations.push({ type: "filter", table: this.table, column, value });
+    return this;
+  }
+
+  in(column, values) {
+    this.filters.push({ column, value: values });
+    return this;
+  }
+
+  order(column, options) {
+    (this.orders ??= []).push({ column, ...options });
+    return this;
+  }
+
+  limit(count) {
+    this.rowLimit = count;
     return this;
   }
 
@@ -427,7 +443,20 @@ class FakeQuery {
       }
       proposals = proposals.filter((row) => !rows.includes(row));
     }
-    return { data: rows, error: null };
+    if (this.orders) {
+      rows.sort((left, right) => {
+        for (const { column, ascending, nullsFirst } of this.orders) {
+          const a = contextualRowValue(left, column);
+          const b = contextualRowValue(right, column);
+          if (a === b) continue;
+          if (a == null) return nullsFirst ? -1 : 1;
+          if (b == null) return nullsFirst ? 1 : -1;
+          return (a < b ? -1 : 1) * (ascending ? 1 : -1);
+        }
+        return 0;
+      });
+    }
+    return { data: this.rowLimit === undefined ? rows : rows.slice(0, this.rowLimit), error: null };
   }
 
   maybeSingle() {
@@ -1587,7 +1616,7 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
-  if (process.argv.includes("--h011") || process.argv.includes("--h012")) {
+  if (process.argv.includes("--h011") || process.argv.includes("--h012") || process.argv.includes("--h013")) {
     const clock = new Date("2026-12-22T01:46:00Z");
     const later = new Date("2026-12-22T06:00:00Z");
     includeMarketCategory = true;
@@ -1599,6 +1628,26 @@ async function main() {
       };
       const ask = (ctx, message, interpretation = expense, now = clock) => conversation.processAgentMessage(ctx, { message }, async () => ({ ...interpretation }), now);
       const before = createdExpenses.length;
+      const confirmationCallsBefore = interpreterCalls;
+      const noProposal = context("confirm-idle");
+      const initialCounts = [proposals.length, categoryDrafts.length, createdExpenses.length, createdIncomes.length];
+      for (const message of ["Sí.", "Si", "Confirmar", "Sí, confirmar", "Confirmo"]) {
+        const idleConfirmation = await conversation.processAgentMessage(noProposal, { message });
+        assert.equal(idleConfirmation.message, "No tienes ninguna operación pendiente por confirmar.");
+        assert.deepEqual(idleConfirmation.missingFields, []);
+      }
+      assert.equal(interpreterCalls, confirmationCallsBefore);
+      assert.deepEqual([proposals.length, categoryDrafts.length, createdExpenses.length, createdIncomes.length], initialCounts);
+      const affirmationContext = context("affirmation-in-request");
+      let affirmationInterpretations = 0;
+      const affirmativeRequest = await conversation.processAgentMessage(affirmationContext, { message: "Sí, quiero registrar un gasto de 50.000 en alimentación" }, async () => {
+        affirmationInterpretations++;
+        return { ...expense };
+      }, clock);
+      assert.equal(affirmationInterpretations, 1);
+      assert.deepEqual(affirmativeRequest.missingFields, ["splits"]);
+      await conversation.processAgentMessage(affirmationContext, { message: "Cancelar" });
+      assert.equal(createdExpenses.length, before);
       const idle = context("cancel-idle");
       const callsBeforeCancellation = interpreterCalls;
       const proposalCount = proposals.length;
@@ -1632,6 +1681,9 @@ async function main() {
       assert.match(initial.message, /Monto: \$ 50\.000/);
       assert.match(initial.message, /• Felipe\n• Alejandra/);
       assert.match(initial.message, /• 50\/50\n• Felipe 70%, Alejandra 30%\n• 100% Felipe\n• 100% Alejandra/);
+      const pendingSplit = await conversation.processAgentMessage(shared, { message: "Sí" });
+      assert.deepEqual(pendingSplit.missingFields, ["splits"]);
+      assert.equal(createdExpenses.length, before);
       const storedDraft = categoryDrafts.find((row) => row.conversation_key === shared.conversationKey);
       assert.equal(storedDraft.payload.date, "2026-12-21");
       assert.equal(storedDraft.payload.categoryName, "Alimentación");
@@ -1642,14 +1694,34 @@ async function main() {
       assert.ok(afterSplit.message.includes(marker + "Distribución seleccionada:" + marker));
       assert.match(afterSplit.message, /• Felipe: 50.00% — \$ 25\.000\n• Alejandra: 50.00% — \$ 25\.000/);
       assert.match(afterSplit.message, /📂 Reconocí la categoría principal Alimentación/);
+      const pendingMicro = await conversation.processAgentMessage(shared, { message: "Confirmar" });
+      assert.deepEqual(pendingMicro.missingFields, ["categoryId"]);
+      assert.ok(pendingMicro.options.every(({ name }) => name.startsWith("Alimentación")));
+      assert.equal(createdExpenses.length, before);
       const proposal = await ask(shared, "1", expense, later);
       assert.equal(proposal.type, "PROPOSAL_CREATED");
       assert.equal(proposal.payload.expense.expenseDate, "2026-12-21");
       assert.equal(proposal.payload.expense.paidByMemberId, memberA);
       assert.deepEqual(proposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }]);
       assert.equal(createdExpenses.length, before);
-      await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
-      await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
+      const expenseConfirmation = await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
+      assert.equal(expenseConfirmation.type, "CONFIRMED");
+      assert.equal(expenseConfirmation.message, undefined);
+      const callsBeforeRepeat = interpreterCalls;
+      for (const input of [{ message: "Sí" }, { message: "Confirmar", proposalId: proposal.proposalId }, { message: "Confirmo" }]) {
+        const repeated = await conversation.processAgentMessage(shared, input, undefined, later);
+        assert.equal(repeated.message, "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo.");
+        assert.equal(repeated.expenseId, expenseConfirmation.expenseId);
+      }
+      assert.equal(interpreterCalls, callsBeforeRepeat);
+      assert.equal(createdExpenses.length, before + 1);
+      const switchedBase = { ...shared, householdId: householdB, actorMemberId: memberB };
+      const switched = source === "WHATSAPP" ? withWhatsAppExecution(switchedBase) : switchedBase;
+      const afterSwitch = await conversation.processAgentMessage(switched, { message: "Sí" });
+      assert.equal(afterSwitch.message, "No tienes ninguna operación pendiente por confirmar.");
+      const otherChannelBase = { ...shared, source: source === "WEB" ? "WHATSAPP" : "WEB" };
+      const otherChannel = otherChannelBase.source === "WHATSAPP" ? withWhatsAppExecution(otherChannelBase) : otherChannelBase;
+      assert.equal((await conversation.processAgentMessage(otherChannel, { message: "Sí" })).message, "No tienes ninguna operación pendiente por confirmar.");
       assert.equal(createdExpenses.length, before + 1);
       const ambiguous = context("ambiguous");
       const clarification = await ask(ambiguous, "Quiero registrar un gasto de 50.000 en alimentación, pagado 50/50");
@@ -1668,6 +1740,10 @@ async function main() {
       assert.equal((await ask(named, "cancelar")).type, "REJECTED");
       assert.equal((await ask(named, "cancelar")).message, "No tienes ninguna operación pendiente por cancelar.");
       assert.equal(proposals.find((row) => row.id === namedProposal.proposalId).status, "REJECTED");
+      const afterReject = await conversation.processAgentMessage(named, { message: "Sí, confirmar" });
+      assert.equal(afterReject.type, "REJECTED");
+      assert.equal(afterReject.message, "Esta operación fue cancelada y ya no puede confirmarse.");
+      assert.equal(createdExpenses.length, before + 1);
       const ratio = await ask(context("ratio"), "Gasté 50.000 en Supermercado ayer, reparto 50/50");
       assert.equal(ratio.type, "PROPOSAL_CREATED", JSON.stringify(ratio));
       assert.equal(ratio.payload.expense.expenseDate, "2026-12-20");
@@ -1730,9 +1806,47 @@ async function main() {
       const validDate = await ask(context("valid-date"), "Gasté 50.000 en Supermercado el 3/9/2026, todo para mí", { ...expense, expenseDate: "2023-12-22" });
       assert.equal(validDate.type, "PROPOSAL_CREATED");
       assert.equal(validDate.payload.expense.expenseDate, "2026-09-03");
-      const income = await ask(context("income"), "Recibí 50000 de sueldo mensual", { kind: "CREATE_INCOME", amount: "50000", incomeDate: "2023-12-01", description: "Sueldo mensual", categoryName: "Sueldo mensual" });
+      const incomeContext = context("income");
+      const income = await ask(incomeContext, "Recibí 50000 de sueldo mensual", { kind: "CREATE_INCOME", amount: "50000", incomeDate: "2023-12-01", description: "Sueldo mensual", categoryName: "Sueldo mensual" });
       assert.equal(income.type, "PROPOSAL_CREATED");
       assert.equal(income.payload.income.incomeDate, "2026-12-21");
+      const incomesBeforeConfirmation = createdIncomes.length;
+      const incomeConfirmed = await conversation.processAgentMessage(incomeContext, { message: "Confirmo" });
+      assert.equal(incomeConfirmed.type, "CONFIRMED");
+      assert.equal(incomeConfirmed.message, undefined);
+      const incomeCallsBeforeRepeat = interpreterCalls;
+      const incomeRepeat = await conversation.processAgentMessage(incomeContext, { message: "Si" });
+      assert.equal(interpreterCalls, incomeCallsBeforeRepeat);
+      assert.equal(incomeRepeat.incomeId, incomeConfirmed.incomeId);
+      assert.equal(incomeRepeat.message, "✅ Este ingreso ya fue registrado correctamente. No necesitas confirmarlo de nuevo.");
+      assert.equal(createdIncomes.length, incomesBeforeConfirmation + 1);
+      missingIncomeIds.add(incomeConfirmed.incomeId);
+      try {
+        const unavailableIncome = await conversation.processAgentMessage(incomeContext, { message: "Sí" });
+        assert.equal(unavailableIncome.status, "ALREADY_COMPLETED");
+        assert.match(unavailableIncome.message, /no está disponible para verificarlo/);
+        assert.doesNotMatch(unavailableIncome.message, /registrado correctamente/);
+      } finally {
+        missingIncomeIds.delete(incomeConfirmed.incomeId);
+      }
+      assert.equal(createdIncomes.length, incomesBeforeConfirmation + 1);
+
+      const uncertainContext = context("uncertain-expense");
+      const uncertainProposal = await ask(uncertainContext, "Gasté 50.000 en Supermercado, todo para mí");
+      assert.equal(uncertainProposal.type, "PROPOSAL_CREATED");
+      const beforeUncertain = createdExpenses.length;
+      hydrationFailure = true;
+      try {
+        await expectAgentError(conversation.processAgentMessage(uncertainContext, { message: "Sí" }), "CREATED_NOT_HYDRATED");
+        // A repeat while hydration is still unavailable cannot claim success.
+        await expectAgentError(conversation.processAgentMessage(uncertainContext, { message: "Confirmar" }), "CREATED_NOT_HYDRATED");
+        assert.equal(createdExpenses.length, beforeUncertain + 1);
+      } finally {
+        hydrationFailure = false;
+      }
+      const recovered = await conversation.processAgentMessage(uncertainContext, { message: "Confirmo" });
+      assert.equal(recovered.message, "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo.");
+      assert.equal(createdExpenses.length, beforeUncertain + 1);
       const salaryContext = context("income-explicit-concept");
       const salary = await ask(salaryContext, "Recibí un ingreso de 100.000 por concepto de salario", { kind: "CREATE_INCOME", amount: "100000", incomeDate: null, description: null, categoryName: "Salario" });
       assert.deepEqual(salary.missingFields, ["categoryId"]);
@@ -1744,7 +1858,7 @@ async function main() {
       await ask(salaryContext, "cancelar");
       const { proposalDistributionLines } = load(path.join(root, "modules/agent/agent-presentation.ts"));
       assert.deepEqual(proposalDistributionLines(50000, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }], (id) => id === memberA ? "Felipe" : "Alejandra"), ["Reparto: distribución económica", "- Felipe: 50.00% · $ 25.000", "- Alejandra: 50.00% · $ 25.000"]);
-      console.log(`PASS H0.1.1/H0.1.2 ${source}: capture, clock, cancellation, distribution format, category, payer and confirmation`);
+      console.log(`PASS H0.1.1/H0.1.2/H0.1.3 ${source}: capture, clock, cancellation, distribution, repeated confirmation and uncertain results`);
     }
     return;
   }
@@ -3369,7 +3483,7 @@ async function main() {
     { message: "sí" },
   );
   assert.equal(normalizedPayerRetry.type, "REJECTED");
-  assert.match(normalizedPayerRetry.message, /ya había sido rechazada/);
+  assert.equal(normalizedPayerRetry.message, "Esta operación fue cancelada y ya no puede confirmarse.");
   assert.equal(createdExpenses.length, beforeOtherPayerExpenses + 1);
   normalizedMemberNames = false;
   console.log("PASS rejected proposal contextual retry stays terminal");
@@ -8370,7 +8484,8 @@ async function main() {
     { message: "confirmar" },
   );
   assert.equal(d3NoProposalConfirmation.type, "CLARIFICATION_REQUIRED");
-  assert.deepEqual(d3NoProposalConfirmation.missingFields, ["proposalId"]);
+  assert.deepEqual(d3NoProposalConfirmation.missingFields, []);
+  assert.equal(d3NoProposalConfirmation.message, "No tienes ninguna operación pendiente por confirmar.");
   const d3NoProposalRejection = await conversation.processAgentMessage(
     d3NoProposalContext,
     { message: "rechazar" },

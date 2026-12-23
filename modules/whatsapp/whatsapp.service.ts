@@ -462,9 +462,9 @@ function renderAgentResult(
     case "PROPOSAL_UPDATED":
       return renderUpdatedProposal(result, labels);
     case "CONFIRMED":
-      return "Operación confirmada.";
+      return result.message ?? "Operación confirmada.";
     case "REJECTED":
-      return "Operación rechazada.";
+      return result.message ?? "Operación rechazada.";
     case "CLARIFICATION_REQUIRED":
       return result.message || "Necesito más información para continuar.";
     case "READ_RESULT":
@@ -940,7 +940,7 @@ async function processWithSelectedHousehold(
     }
   }
   await context.whatsappExecution.assertCurrent();
-  const destination = ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)
+  const destination = (result.type === "PROPOSAL_CREATED" || result.type === "PROPOSAL_UPDATED" || (result.type === "CONFIRMED" && !result.message))
     ? `Destino: ${household.householdName}\n` : "";
   await sendWhatsAppReply(message, destination + renderAgentResult(result, labels), true);
 }

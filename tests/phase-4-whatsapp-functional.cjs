@@ -1155,6 +1155,18 @@ async function runHarness() {
           income: {},
         };
       }
+      if (agentMode === "h013-confirm-repeat") {
+        assert.equal(input.message, "Sí");
+        return operationStep++ === 0
+          ? { type: "CONFIRMED", proposalId, status: "CONFIRMED", expenseId: "expense-h013", expense: {}, message: "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo." }
+          : { type: "CONFIRMED", proposalId, status: "CONFIRMED", incomeId: "income-h013", income: {}, message: "✅ Este ingreso ya fue registrado correctamente. No necesitas confirmarlo de nuevo." };
+      }
+      if (agentMode === "h013-confirm-idle") {
+        return { type: "CLARIFICATION_REQUIRED", missingFields: [], message: "No tienes ninguna operación pendiente por confirmar." };
+      }
+      if (agentMode === "h013-confirm-rejected") {
+        return { type: "REJECTED", proposalId, status: "REJECTED", message: "Esta operación fue cancelada y ya no puede confirmarse." };
+      }
       if (agentMode === "h012-cancel-idle") {
         assert.equal(input.message, "Cancelar");
         return { type: "CLARIFICATION_REQUIRED", missingFields: [], message: "No tienes ninguna operación pendiente por cancelar." };
@@ -2239,6 +2251,35 @@ async function runHarness() {
   assert.equal(JSON.parse(sentMessages.at(-1).init.body).text.body, "*👥 ¿Cómo quieres distribuir el gasto?*\n\n💰 Monto: $ 50.000\n\n*Integrantes del hogar:*\n• Felipe\n• Luis\n\n*Puedes responder:*\n• 50/50");
   assert.equal(whatsappUserContext.selected_household_id, activeHouseholdBeforeCancel);
   console.log("PASS H0.1.2 WhatsApp preserves cancellation response, selection and native bold formatting");
+
+  agentMode = "h013-confirm-repeat";
+  operationStep = 0;
+  for (const [kind, expected] of [
+    ["expense", "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo."],
+    ["income", "✅ Este ingreso ya fue registrado correctamente. No necesitas confirmarlo de nuevo."],
+  ]) {
+    const event = incomingPayload("event-h013-confirm-" + kind, "Sí");
+    const response = await route.POST(signedRequest(rawBody(event)));
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(sentMessages.at(-1).init.body).text.body, expected);
+    const deliveries = sentMessages.length;
+    const callsBeforeDuplicate = agentCalls.length;
+    const duplicate = await route.POST(signedRequest(rawBody(event)));
+    assert.equal(duplicate.status, 200);
+    assert.equal(sentMessages.length, deliveries);
+    assert.equal(agentCalls.length, callsBeforeDuplicate);
+  }
+  for (const [mode, expected] of [
+    ["h013-confirm-idle", "No tienes ninguna operación pendiente por confirmar."],
+    ["h013-confirm-rejected", "Esta operación fue cancelada y ya no puede confirmarse."],
+  ]) {
+    agentMode = mode;
+    const response = await route.POST(signedRequest(rawBody(incomingPayload("event-" + mode, "Confirmar"))));
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(sentMessages.at(-1).init.body).text.body, expected);
+    assert.equal(whatsappUserContext.selected_household_id, activeHouseholdBeforeCancel);
+  }
+  console.log("PASS H0.1.3 WhatsApp renders repeated and terminal confirmation results while deduplicating events");
 
   agentMode = "category-create";
   operationStep = 0;

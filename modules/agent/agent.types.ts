@@ -213,10 +213,12 @@ export interface AgentProposalUpdatedMessageResult {
 
 export interface AgentConfirmedMessageResult extends ExpenseConfirmationResult {
   type: "CONFIRMED";
+  message?: string;
 }
 
 export interface AgentIncomeConfirmedMessageResult extends IncomeConfirmationResult {
   type: "CONFIRMED";
+  message?: string;
 }
 
 export interface AgentRejectedMessageResult extends ExpenseRejectionResult {
