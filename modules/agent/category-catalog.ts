@@ -4,7 +4,7 @@ import type {
   CategoryMovementType,
   HierarchicalCategory,
 } from "@/modules/categories/category.types";
-import type { AgentReadResult } from "./agent.types";
+import type { AgentCategoryCatalogGroup, AgentReadResult } from "./agent.types";
 
 export function parseCatalogRequest(message: string) {
   const normalized = categoryQuery(message)
@@ -54,6 +54,7 @@ export async function catalogResult(
   load: (
     type: CategoryMovementType,
   ) => Promise<{ macros: Category[]; micros: HierarchicalCategory[] }>,
+  structured = false,
 ): Promise<AgentReadResult> {
   const result = (message: string): AgentReadResult => ({
     type: "READ_RESULT",
@@ -69,9 +70,22 @@ export async function catalogResult(
     ? [request.movementType]
     : ["EXPENSE", "INCOME"];
   const lines: string[] = [];
+  const categoryCatalog: AgentCategoryCatalogGroup[] = [];
   for (const type of types) {
     const { macros: activeMacros, micros: categories } = await load(type);
     const activeIds = new Set(activeMacros.map((macro) => macro.id));
+    if (structured && request.mode === "full" && request.page === 1) {
+      categoryCatalog.push(
+        ...activeMacros.map((macro) => ({
+          id: macro.id,
+          name: macro.name,
+          movementType: type,
+          micros: categories
+            .filter((category) => category.macroId === macro.id)
+            .map(({ id, name }) => ({ id, name })),
+        })),
+      );
+    }
     const choices = [
       ...activeMacros.map((macro) => ({
         ...macro,
@@ -122,7 +136,12 @@ export async function catalogResult(
     lines.push("");
   }
   if (!lines.length)
-    return result("No encontré categorías con esos criterios.");
+    return structured && request.mode === "full" && request.page === 1
+      ? {
+          ...result("No encontré categorías con esos criterios."),
+          categoryCatalog,
+        }
+      : result("No encontré categorías con esos criterios.");
   const pages: string[] = [];
   let current = "";
   for (const line of lines) {
@@ -140,5 +159,8 @@ export async function catalogResult(
     pages.length > 1
       ? `\n\nPágina ${page} de ${pages.length}.${page < pages.length ? ` Escribe "${request.command} página ${page + 1}" para continuar.` : ""}`
       : "";
-  return result(pages[page - 1] + navigation);
+  const response = result(pages[page - 1] + navigation);
+  return structured && request.mode === "full" && page === 1
+    ? { ...response, categoryCatalog }
+    : response;
 }

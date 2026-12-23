@@ -1634,6 +1634,12 @@ async function main() {
     const next = await catalogResult(parseCatalogRequest("Ver catálogo completo página 2"), largeCatalog);
     assert.match(next.message, /Página 2 de/);
     assert.ok(next.message.length < 4096);
+    const structured = await catalogResult(parseCatalogRequest("Ver catálogo completo"), largeCatalog, true);
+    assert.equal(structured.categoryCatalog.length, 2);
+    assert.equal(structured.categoryCatalog.reduce((sum, group) => sum + group.micros.length, 0), 360);
+    assert.equal(structured.message, page.message);
+    assert.equal(page.categoryCatalog, undefined);
+    console.log("PASS H0.1.6 full Web catalog, unchanged paginated textual fallback");
     console.log("PASS H0.1.5 bounded stateless catalogue pagination");
     includeMarketCategory = true;
     for (const source of ["WEB", "WHATSAPP"]) {
@@ -1666,6 +1672,10 @@ async function main() {
         assert.equal(result.operation, "GET_CATEGORIES");
         assert.match(result.message, expected);
         assert.ok(result.message.length < 4096);
+        if (source === "WEB" && command === "Ver catálogo completo") {
+          assert.ok(result.categoryCatalog.some(group => group.movementType === "EXPENSE" && group.name === "Transporte" && group.micros.some(micro => micro.name === "Taxi")));
+          assert.ok(result.categoryCatalog.some(group => group.movementType === "INCOME" && group.name === "Salario"));
+        } else assert.equal(result.categoryCatalog, undefined);
         assert.equal(row().version, version);
         assert.ok(row().payload.expense.pendingCorrection);
       }

@@ -261,7 +261,15 @@ export type AgentReadOperation =
   | "GET_CATEGORIES"
   | "GET_SHARING_RULES";
 
+export interface AgentCategoryCatalogGroup {
+  id: string;
+  name: string;
+  movementType: import("@/modules/categories/category.types").CategoryMovementType;
+  micros: Category[];
+}
+
 export interface AgentReadResult {
+  categoryCatalog?: AgentCategoryCatalogGroup[];
   type: "READ_RESULT";
   operation: AgentReadOperation;
   message?: string;

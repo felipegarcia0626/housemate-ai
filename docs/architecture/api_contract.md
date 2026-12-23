@@ -1254,6 +1254,10 @@ Las operaciones conversacionales que requieren confirmación persistirán una `P
 
 Si ya existe una propuesta para `householdId + conversationKey`, una nueva operación de escritura devolverá `409 PENDING_PROPOSAL_EXISTS` sin reemplazarla. La confirmación o rechazo se resolverá usando también el identificador interno de la propuesta presentada. Si el identificador ya fue consumido, rechazado o no coincide con la propuesta vigente, se devolverá `409 PROPOSAL_NOT_AVAILABLE` y no se ejecutará ninguna tool de escritura.
 
+### Catálogo interactivo de Agent Web (H0.1.6)
+
+En POST /api/agent, la respuesta de lectura GET_CATEGORIES a la primera página de «Ver catálogo completo» incluye opcionalmente categoryCatalog, una lista de macros con id, name, movementType (EXPENSE o INCOME) y micros (lista de id y name). Se mantienen data y message, con el texto paginado como representación compatible. Las consultas de otras páginas o de comandos directos conservan su contrato textual. El catálogo se obtiene con el contexto autenticado existente; no altera propuestas ni requiere operaciones adicionales en servidor para filtrar o expandir.
+
 # 17. Validaciones críticas
 
 El backend deberá validar como mínimo:

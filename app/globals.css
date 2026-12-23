@@ -3374,3 +3374,155 @@ footer {
   .personal-finance-action-buttons .expenses-create-button { width: auto; }
   .movement-filter-bar { justify-content: flex-start; }
 }
+
+/* Interactive category catalog in the Agent response. */
+.agent-catalog {
+  min-width: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+.agent-catalog h3 {
+  margin: 0;
+  color: #17201d;
+  font-size: 1.2rem;
+}
+.agent-catalog-tools,
+.agent-catalog-summary,
+.agent-catalog-filters,
+.agent-catalog-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.agent-catalog-tools,
+.agent-catalog-summary {
+  justify-content: space-between;
+}
+.agent-catalog-tools .secondary-control,
+.agent-catalog-actions .secondary-control {
+  font-size: 0.8rem;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.7rem;
+}
+.agent-catalog-search {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 14rem;
+  max-width: 25rem;
+  min-width: 0;
+  border: 1px solid #d7e1dd;
+  border-radius: 0.65rem;
+  padding: 0 0.65rem;
+  background: white;
+}
+.agent-catalog-search svg,
+.agent-catalog-toggle svg {
+  height: 1rem;
+  width: 1rem;
+  flex: 0 0 auto;
+}
+.agent-catalog-search input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  min-height: 2.5rem;
+}
+.agent-catalog-search input::-webkit-search-cancel-button { display: none; }
+.agent-catalog-search button {
+  border: 0;
+  background: transparent;
+  color: #2d6455;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  font-size: 1.2rem;
+}
+.agent-catalog-summary {
+  color: #5b6f66;
+  font-size: 0.8rem;
+}
+.agent-catalog-section h4 {
+  margin: 0 0 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: #155d49;
+}
+.agent-catalog-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #ab735b;
+}
+.agent-catalog-section[aria-label="Ingresos"] .agent-catalog-dot { background: #287c63; }
+.agent-catalog-columns {
+  display: grid;
+  gap: 0.65rem;
+  align-items: start;
+}
+.agent-catalog-column {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.agent-catalog-accordion {
+  background: white;
+  border: 1px solid #d7e1dd;
+  border-radius: 0.65rem;
+  min-width: 0;
+}
+.agent-catalog-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.7rem;
+  color: #24463c;
+  background: transparent;
+  border: 0;
+  border-radius: 0.65rem;
+  text-align: left;
+  font-size: 0.85rem;
+}
+.agent-catalog-toggle[aria-expanded="true"] { background: #edf8f3; }
+.agent-catalog-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.agent-catalog-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+.agent-catalog-count {
+  flex: 0 0 auto;
+  color: #5b6f66;
+  background: #f4f7f6;
+  border-radius: 999px;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+}
+.agent-catalog-micros {
+  margin: 0;
+  padding: 0.55rem 0.9rem 0.65rem 1.85rem;
+  list-style: disc;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.83rem;
+  overflow-wrap: anywhere;
+}
+.agent-catalog-no-micros,
+.agent-catalog-empty {
+  margin: 0;
+  padding: 0.7rem;
+  color: #5b6f66;
+  font-size: 0.83rem;
+}
+.agent-catalog mark {
+  border-radius: 0.2rem;
+  background: #d5ede2;
+  color: #155d49;
+  padding: 0 0.1rem;
+}

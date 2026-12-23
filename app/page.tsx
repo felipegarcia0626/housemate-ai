@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { AgentCategoryCatalog } from "@/components/agent-category-catalog";
+import type { AgentCategoryCatalogGroup } from "@/modules/agent/agent.types";
 import { DetailEye, MovementDetailDialog } from "@/components/movement-detail-dialog";
 import { MovementFilterBar, MovementListSummary, MovementModuleHeader } from "@/components/movement-list-controls";
 import { PersonalFinancesView } from "@/components/personal-finances-view";
@@ -123,6 +125,7 @@ type Balance = {
   members: { memberId: string; paid: number; share: number; balance: number }[];
 };
 type AgentResult = {
+  categoryCatalog?: AgentCategoryCatalogGroup[];
   destinationHousehold?: string;
   type?: string;
   message?: string;
@@ -818,6 +821,8 @@ function HomePageContent() {
   const [incomeForm, setIncomeForm] = useState(initialIncome);
   const [agentMessage, setAgentMessage] = useState("");
   const [agentResult, setAgentResult] = useState<AgentResult | null>(null);
+  const catalogProposalContext = useRef<{ proposalVersion?: string; proposalId?: string } | null>(null);
+  const [catalogResponseNumber, setCatalogResponseNumber] = useState(0);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentError, setAgentError] = useState("");
   const [editingExpense, setEditingExpense] = useState<string | null>(null);
@@ -879,6 +884,7 @@ function HomePageContent() {
     setExpenseFilterDraft({ minAmount: "", maxAmount: "" });
     setIncomeFilterDraft({ minAmount: "", maxAmount: "" });
     setAgentResult(null);
+    catalogProposalContext.current = null;
     setAgentMessage("");
     setAgentError("");
     setBusy(false);
@@ -1142,6 +1148,25 @@ function HomePageContent() {
     householdOptions.find((household) => household.selected) ??
     (householdOptions.length === 1 ? householdOptions[0] : undefined);
 
+  // The Web Agent retains only its latest response. Keep the read-only catalog
+  // available in this tab, scoped to the authenticated user and household.
+  const agentCatalogKey = session?.user.id && activeHousehold?.householdId
+    ? `housemate.agent.catalog:${session.user.id}:${activeHousehold.householdId}`
+    : null;
+  useEffect(() => {
+    if (section !== "agent" || !agentCatalogKey || loading || authBoundaryError) return;
+    try {
+      const raw = window.sessionStorage.getItem(agentCatalogKey);
+      if (!raw) return;
+      const cached: AgentResult = JSON.parse(raw);
+      if (cached.type === "READ_RESULT" && cached.operation === "GET_CATEGORIES" && Array.isArray(cached.categoryCatalog)) {
+        startTransition(() => setAgentResult(current => current ?? cached));
+      }
+    } catch {
+      // Storage may be unavailable; the catalog can always be queried again.
+    }
+  }, [section, agentCatalogKey, loading, authBoundaryError]);
+
   const [collectiveDetail, setCollectiveDetail] = useState<{ title: string; fields: [string, string][] } | null>(null);
   const [manageIndividual, setManageIndividual] = useState(false);
   const personalCreation = useRef(false);
@@ -1353,6 +1378,7 @@ function HomePageContent() {
   function chooseAgentSuggestion(message: string): void {
     setSection("agent");
     setAgentMessage(message);
+    catalogProposalContext.current = null;
     setAgentResult(null);
     setAgentError("");
   }
@@ -1395,6 +1421,8 @@ function HomePageContent() {
       setAuthReady(true);
       if (!nextSession) {
         preparedAuthUserId.current = null;
+        catalogProposalContext.current = null;
+        setAgentResult(null);
         setLoading(false);
         setExpenseListReady(false);
         setIncomeListReady(false);
@@ -1578,6 +1606,7 @@ function HomePageContent() {
     await fetch("/api/auth/household-selection", { method: "DELETE" }).catch(
       () => undefined,
     );
+    if (agentCatalogKey) try { window.sessionStorage.removeItem(agentCatalogKey); } catch { /* optional tab storage */ }
     await supabase.auth.signOut();
     setSession(null);
     setAuthBoundaryError("");
@@ -2238,9 +2267,17 @@ function HomePageContent() {
     try {
       const result = await api<AgentResult>("/api/agent", {
         method: "POST",
-        body: JSON.stringify({ message: agentMessage, proposalVersion: agentResult?.proposalVersion ?? null, presentedProposalId: agentResult?.proposalVersion ? agentResult.proposalId : null }),
+        body: JSON.stringify({ message: agentMessage, proposalVersion: agentResult?.proposalVersion ?? catalogProposalContext.current?.proposalVersion ?? null, presentedProposalId: agentResult?.proposalVersion ? agentResult.proposalId : catalogProposalContext.current?.proposalId ?? null }),
       });
       if (generation !== householdGeneration.current) return;
+      if (result.operation === "GET_CATEGORIES" && Array.isArray(result.categoryCatalog)) {
+        setCatalogResponseNumber(value => value + 1);
+        if (agentResult?.proposalVersion) catalogProposalContext.current = { proposalVersion: agentResult.proposalVersion, proposalId: agentResult.proposalId };
+        if (agentCatalogKey) try { window.sessionStorage.setItem(agentCatalogKey, JSON.stringify(result)); } catch { /* optional tab storage */ }
+      } else {
+        catalogProposalContext.current = null;
+        if (agentCatalogKey) try { window.sessionStorage.removeItem(agentCatalogKey); } catch { /* optional tab storage */ }
+      }
       setAgentResult(result);
       setAgentMessage("");
       if (result.type === "CONFIRMED") await refresh();
@@ -4873,13 +4910,15 @@ function HomePageContent() {
                       : "Estado actualizado"}
                 </span>
               </div>
-              <p style={{ whiteSpace: "pre-line" }}>
+              {agentResult.operation === "GET_CATEGORIES" && Array.isArray(agentResult.categoryCatalog) ? (
+                <AgentCategoryCatalog key={catalogResponseNumber} groups={agentResult.categoryCatalog} />
+              ) : <p style={{ whiteSpace: "pre-line" }}>
                 {presentAgentResult(agentResult).split(/(\*\*(?:👥 ¿Cómo quieres distribuir el gasto\?|Integrantes del hogar:|Puedes responder:|Distribución seleccionada:)\*\*)/).map((part, index) =>
                   index % 2 === 1 ? (
                     <strong key={index}>{part.slice(2, -2)}</strong>
                   ) : part,
                 )}
-              </p>
+              </p>}
             </article>
           )}
         </section>

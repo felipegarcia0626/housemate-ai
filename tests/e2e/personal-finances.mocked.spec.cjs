@@ -372,3 +372,107 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 
     await expect(page.getByText("Ingreso colectivo")).toBeVisible();
   });
 }
+
+test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente", async ({ context, page, baseURL }, testInfo) => {
+  const state = await install({ context, baseURL }, testInfo);
+  const groups = [
+    { id: "g1", name: "Alimentación", movementType: "EXPENSE", micros: [{ id: "m1", name: "Cafeterías" }, { id: "m2", name: "Supermercado" }, { id: "m3", name: "Restaurantes" }] },
+    { id: "g2", name: "Transporte", movementType: "EXPENSE", micros: [{ id: "m4", name: "Taxi" }] },
+    { id: "g3", name: "Viajes", movementType: "EXPENSE", micros: [{ id: "m5", name: "Transporte" }] },
+    { id: "g4", name: "Vivienda", movementType: "EXPENSE", micros: [{ id: "m6", name: "Administración" }] },
+    { id: "g5", name: "Ocio", movementType: "EXPENSE", micros: [] },
+    { id: "g6", name: "Salario", movementType: "INCOME", micros: [{ id: "m7", name: "Sueldo mensual" }, { id: "m8", name: "Bonos" }] },
+    { id: "g7", name: "Inversiones", movementType: "INCOME", micros: [{ id: "m9", name: "Dividendos" }] },
+    { id: "g8", name: "Otros ingresos", movementType: "INCOME", micros: [] },
+  ];
+  const requests = [];
+  const proposalId = "69000000-0000-4000-8000-000000000009";
+  await context.route("**/api/agent", async route => {
+    const input = route.request().postDataJSON();
+    requests.push(input);
+    if (input.message === "Preparar propuesta") return route.fulfill({ json: { data: { type: "PROPOSAL_CREATED", proposalId, proposalVersion: "2", operationType: "CREATE_EXPENSE", message: "Propuesta de prueba pendiente" } } });
+    if (input.message === "Ver catálogo completo") return route.fulfill({ json: { data: { type: "READ_RESULT", operation: "GET_CATEGORIES", message: "Catálogo textual de respaldo", data: [], categoryCatalog: groups } } });
+    if (input.message === "Ver categorías anteriores") return route.fulfill({ json: { data: { type: "READ_RESULT", operation: "GET_CATEGORIES", message: "Respuesta textual anterior", data: [] } } });
+    return route.fulfill({ json: { data: { type: "CLARIFICATION_REQUIRED", message: "Aclaración pendiente" } } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Finanzas del hogar" })).toBeVisible();
+  await page.getByRole("button", { name: "Agente IA" }).click();
+  const ask = async message => {
+    await page.getByRole("textbox", { name: "Mensaje" }).fill(message);
+    await page.getByRole("button", { name: "Enviar" }).click();
+  };
+  await ask("Preparar propuesta");
+  await expect(page.getByText("Propuesta de prueba pendiente")).toBeVisible();
+  await ask("Ver catálogo completo");
+  const catalog = page.locator(".agent-catalog");
+  const buttons = catalog.locator(".agent-catalog-toggle");
+  await expect(catalog.getByRole("heading", { name: "Catálogo de categorías" })).toBeVisible();
+  await expect(buttons).toHaveCount(8);
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(0);
+  await expect(catalog.getByRole("status")).toHaveText("8 macrocategorías · 9 microcategorías");
+  const food = catalog.getByRole("button", { name: /Alimentación/ });
+  const travel = catalog.getByRole("button", { name: /Viajes/ });
+  await food.focus();
+  await page.keyboard.press("Enter");
+  await expect(food).toHaveAttribute("aria-expanded", "true");
+  await travel.click();
+  await expect(food).toHaveAttribute("aria-expanded", "true");
+  await expect(travel).toHaveAttribute("aria-expanded", "true");
+  await food.click();
+  await expect(food).toHaveAttribute("aria-expanded", "false");
+  await expect(travel).toHaveAttribute("aria-expanded", "true");
+  await catalog.getByRole("button", { name: "Expandir todo" }).click();
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(8);
+  await expect(catalog.getByText("Sin microcategorías disponibles")).toHaveCount(2);
+  await expect(catalog.locator(".agent-catalog-columns").first()).toHaveCSS("grid-template-columns", /px .*px .*px/);
+  const desktopPath = testInfo.outputPath("catalogo-escritorio.png");
+  await catalog.screenshot({ path: desktopPath });
+  await catalog.getByRole("button", { name: "Contraer todo" }).click();
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(0);
+  await catalog.getByRole("button", { name: "Ingresos", exact: true }).click();
+  await expect(buttons).toHaveCount(3);
+  await catalog.getByRole("button", { name: "Expandir todo" }).click();
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(3);
+  await catalog.getByRole("button", { name: "Todas" }).click();
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(3);
+  await catalog.getByRole("button", { name: "Contraer todo" }).click();
+  const search = catalog.getByRole("searchbox");
+  await search.fill("cafeterias");
+  await expect(buttons).toHaveCount(1);
+  await expect(food).toHaveAttribute("aria-expanded", "true");
+  await expect(catalog.locator("mark")).toHaveText("Cafeterías");
+  await search.fill("ALIMENTACION");
+  await expect(buttons).toHaveCount(1);
+  await expect(catalog.locator("mark")).toHaveText("Alimentación");
+  await catalog.getByRole("button", { name: "Ingresos", exact: true }).click();
+  await expect(catalog.getByText("No hay categorías que coincidan")).toBeVisible();
+  await catalog.getByRole("button", { name: "Todas" }).click();
+  await catalog.getByRole("button", { name: "Limpiar búsqueda" }).click();
+  await expect(buttons).toHaveCount(8);
+  await page.setViewportSize({ width: 750, height: 900 });
+  await expect(catalog.locator(".agent-catalog-columns").first()).toHaveCSS("grid-template-columns", /^\d+(\.\d+)?px \d+(\.\d+)?px$/);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await catalog.getByRole("button", { name: "Expandir todo" }).click();
+  await expect(catalog.locator(".agent-catalog-columns").first()).toHaveCSS("grid-template-columns", /^\d+(\.\d+)?px$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await catalog.screenshot({ path: testInfo.outputPath("catalogo-movil.png") });
+  expect(requests).toHaveLength(2);
+  expect(state.writes).toHaveLength(0);
+  await ask("Ver catálogo completo");
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(0);
+  await ask("Sí");
+  await expect(page.getByText("Aclaración pendiente")).toBeVisible();
+  expect(requests.at(-1)).toMatchObject({ proposalVersion: "2", presentedProposalId: proposalId });
+  await ask("Ver catálogo completo");
+  await expect(catalog).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Agente IA" }).click();
+  await expect(catalog).toBeVisible();
+  await expect(buttons).toHaveCount(8);
+  await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(0);
+  await ask("Ver categorías anteriores");
+  await expect(page.getByText("Respuesta textual anterior")).toBeVisible();
+  await expect(catalog).toHaveCount(0);
+});

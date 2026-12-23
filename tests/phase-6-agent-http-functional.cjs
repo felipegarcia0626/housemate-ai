@@ -204,6 +204,20 @@ async function main() {
   assert.equal(malformed.status,400);
   console.log("PASS H0.1.4 validates and forwards the presented proposal version only as a comparison");
 
+  conversationResult = {
+    type: "READ_RESULT",
+    operation: "GET_CATEGORIES",
+    data: [],
+    message: "Catálogo textual de respaldo",
+    categoryCatalog: [{ id: "macro", name: "Alimentación", movementType: "EXPENSE", micros: [{ id: "micro", name: "Cafeterías" }] }],
+  };
+  const catalog = await route.POST(jsonRequest(JSON.stringify({ message: "Ver catálogo completo", proposalVersion: "8", presentedProposalId })));
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(await json(catalog), { data: conversationResult });
+  assert.equal(calls.at(-1).context.householdId, context.householdId);
+  assert.equal(calls.at(-1).input.proposalVersion, "8");
+  console.log("PASS H0.1.6 HTTP retains structured catalog, textual fallback and proposal version");
+
   for (const request of [
     jsonRequest("{"),
     jsonRequest(""),

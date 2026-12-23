@@ -2650,7 +2650,7 @@ export async function processAgentMessage(
   await assertAgentExecutionCurrent(context);
   const message = input.message.trim();
   const catalog = parseCatalogRequest(message);
-  if (catalog) return catalogResult(catalog, async type => { await assertAgentExecutionCurrent(context); return getCategoryCatalogTool(context, type); });
+  if (catalog) return catalogResult(catalog, async type => { await assertAgentExecutionCurrent(context); return getCategoryCatalogTool(context, type); }, context.source === "WEB");
   let activeDraft: AgentDraft | null;
   try {
     activeDraft = await getActiveAgentDraft(context);
