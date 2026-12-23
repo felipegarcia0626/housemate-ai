@@ -239,6 +239,7 @@ function isCategoryPayload(value: unknown, operationType: AgentCategoryDraftOper
     "actorMemberId",
     "source",
     "selectedMacroId",
+    "categoryChoices",
     "suggestedCategoryId",
     "pendingCategoryCreation",
     "expense",
@@ -248,6 +249,9 @@ function isCategoryPayload(value: unknown, operationType: AgentCategoryDraftOper
   if (
     ("actorMemberId" in value && !isString(value.actorMemberId)) ||
     ("source" in value && !isSource(value.source)) ||
+    (value.categoryChoices !== undefined && (!Array.isArray(value.categoryChoices) ||
+      !value.categoryChoices.every(choice => isRecord(choice) && isString(choice.id) &&
+        isString(choice.name) && isString(choice.path) && (choice.level === "MACRO" || choice.level === "MICRO")))) ||
     ("selectedMacroId" in value && !isNullableString(value.selectedMacroId)) ||
     ("suggestedCategoryId" in value &&
       !isNullableString(value.suggestedCategoryId)) ||

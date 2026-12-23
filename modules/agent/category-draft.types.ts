@@ -34,6 +34,7 @@ export interface CategoryDraftExpensePayload {
   actorMemberId?: string;
   source?: ExpenseSource;
   selectedMacroId?: string | null;
+  categoryChoices?: import("@/modules/categories/category-resolution").CategoryChoice[];
   suggestedCategoryId?: string | null;
   pendingCategoryCreation?: PendingCategoryCreation | null;
   expense: Omit<ExpenseProposalInput, "splits"> & {
@@ -47,6 +48,7 @@ export interface CategoryDraftIncomePayload {
   actorMemberId?: string;
   source?: ExpenseSource;
   selectedMacroId?: string | null;
+  categoryChoices?: import("@/modules/categories/category-resolution").CategoryChoice[];
   suggestedCategoryId?: string | null;
   pendingCategoryCreation?: PendingCategoryCreation | null;
   income: Omit<IncomeCreateInput, "memberId"> & { memberId?: string };

@@ -1420,6 +1420,9 @@ async function main() {
     },
   };
   const fakeCategoryService = {
+    async listActiveCategoryMacros(movementType) {
+      return [...new Map((await fakeCategoryService.listHierarchicalCategories(movementType)).map(c => [c.macroId, { id: c.macroId, name: c.macroName }])).values()];
+    },
     async listCategories() {
       operations.push({ type: "category-read" });
       return [
@@ -1462,6 +1465,9 @@ async function main() {
         if (includeMarketCategory) {
           categories.push(["category-market", "Supermercado", "category-food-macro", "Alimentación"]);
         }
+      }
+      if (process.argv.includes("--h015") && movementType === "EXPENSE") {
+        categories.push(["category-transit", "Taxi", "macro-transport", "Transporte"], ["category-travel-transit", "Transporte", "macro-travel", "Viajes"]);
       }
       if (duplicateCategoryNames) {
         categories.push([
@@ -1616,6 +1622,70 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
+  if (process.argv.includes("--h015")) {
+    const { catalogResult, parseCatalogRequest } = load(path.join(root, "modules", "agent", "category-catalog.ts"));
+    const largeCatalog = async movementType => ({
+      macros: [{ id: "macro-test", name: "Macro extensa" }],
+      micros: Array.from({ length: 180 }, (_, i) => ({ id: String(i), name: "Microcategoría " + String(i).padStart(3, "0"), macroId: "macro-test", macroName: "Macro extensa", path: "Macro extensa → Microcategoría " + i, movementType, level: "MICRO", isActive: true, parentId: "macro-test" })),
+    });
+    const page = await catalogResult(parseCatalogRequest("Ver catálogo completo"), largeCatalog);
+    assert.match(page.message, /Página 1 de/);
+    assert.ok(page.message.length < 4096);
+    const next = await catalogResult(parseCatalogRequest("Ver catálogo completo página 2"), largeCatalog);
+    assert.match(next.message, /Página 2 de/);
+    assert.ok(next.message.length < 4096);
+    console.log("PASS H0.1.5 bounded stateless catalogue pagination");
+    includeMarketCategory = true;
+    for (const source of ["WEB", "WHATSAPP"]) {
+      const base = { ...contextA, source, conversationKey: "H015-" + source };
+      const context = source === "WHATSAPP" ? withWhatsAppExecution(base) : base;
+      const original = await tool.createExpenseTool(context, { ...expenseInput, description: null });
+      const row = () => proposals.find(p => p.id === original.proposalId);
+      const before = createdExpenses.length;
+      const noModel = async () => { throw new Error("Unexpected model call"); };
+      const ask = (message, interpreter = noModel) => conversation.processAgentMessage(context, { message }, interpreter, new Date("2026-12-22T18:00:00Z"));
+      const correction = await ask("Cambiar categoría a Transporte", async () => ({ kind: "CORRECTION", changes: [{ field: "category", value: "Transporte" }] }));
+      assert.equal(correction.type, "CLARIFICATION_REQUIRED");
+      assert.match(correction.message, /Transporte — Macrocategoría/);
+      assert.match(correction.message, /Viajes → Transporte — Microcategoría/);
+      assert.ok(row().payload.expense.pendingCorrection);
+      const version = row().version;
+      const confirmation = await ask("Sí");
+      assert.equal(confirmation.type, "CLARIFICATION_REQUIRED");
+      assert.equal(createdExpenses.length, before);
+      for (const [command, expected] of [
+        ["Ver categorías", /Ver macrocategorías de gastos/],
+        ["Ver macrocategorías", /📂 Transporte/],
+        ["Ver microcategorías de Transporte", /Taxi/],
+        ["Qué subcategorías tiene Alimentación", /Supermercado/],
+        ["Ver categorías de ingresos", /Salario/],
+        ["Buscar categoría Transporte", /Viajes → Transporte — Microcategoría/],
+        ["Ver catálogo completo", /Ingresos/],
+      ]) {
+        const result = await ask(command);
+        assert.equal(result.operation, "GET_CATEGORIES");
+        assert.match(result.message, expected);
+        assert.ok(result.message.length < 4096);
+        assert.equal(row().version, version);
+        assert.ok(row().payload.expense.pendingCorrection);
+      }
+      const select = await ask("macro Transporte");
+      assert.equal(select.type, "CLARIFICATION_REQUIRED");
+      assert.match(select.message, /Taxi/);
+      assert.ok(row().payload.expense.pendingCorrection);
+      const updated = await ask("Taxi");
+      assert.equal(updated.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.categoryId, "category-transit");
+      assert.equal(row().payload.expense.pendingCorrection, undefined);
+      const path = await ask("Cambiar categoría a Viajes → Transporte", async () => ({ kind: "CORRECTION", changes: [{ field: "category", value: "Viajes → Transporte" }] }));
+      assert.equal(path.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.categoryId, "category-travel-transit");
+      assert.equal(createdExpenses.length, before);
+      await ask("Cancelar");
+      console.log("PASS H0.1.5 catalogue, durable ambiguous correction and explicit category path " + source);
+    }
+    return;
+  }
   if (process.argv.includes("--h014")) {
     includeMarketCategory = true;
     const now = new Date("2026-12-22T18:00:00Z");
@@ -4789,18 +4859,12 @@ async function main() {
     { message: "Registra un gasto de 10100 en Ambiguous category market, todo para mí" },
   );
   assert.equal(ambiguousCategory.type, "CLARIFICATION_REQUIRED");
-  assert.equal(
-    ambiguousCategory.options.some(({ name }) => name === "Household"),
-    true,
-  );
+  assert.match(ambiguousCategory.message, /Household → Food/);
+  assert.match(ambiguousCategory.message, /Leisure → Food/);
   assert.equal(proposals.length, beforeAmbiguousCategoryProposals);
   assert.equal(createdExpenses.length, beforeAmbiguousCategoryExpenses);
+  const ambiguousCategoryResolved = await conversation.processAgentMessage(ambiguousCategoryContext, { message: "Household → Food" });
   duplicateCategoryNames = false;
-  const ambiguousCategoryResolved = await selectCategory(
-    ambiguousCategoryContext,
-    "Household",
-    "Food",
-  );
   assert.equal(ambiguousCategoryResolved.type, "PROPOSAL_CREATED");
   await conversation.processAgentMessage(ambiguousCategoryContext, {
     message: "no",

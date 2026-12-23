@@ -1377,7 +1377,7 @@ async function runHarness() {
       .length,
     1,
   );
-  assert.doesNotMatch(firstProposalText, /Descripción:/);
+  assert.match(firstProposalText, /Descripción: Sin descripción/);
   assert.doesNotMatch(firstProposalText, /42000000-/);
   assert.equal(operations.filter(({ type }) => type === "insert").length, 0);
   assert.deepEqual(

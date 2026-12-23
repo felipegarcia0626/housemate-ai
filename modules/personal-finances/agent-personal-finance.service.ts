@@ -1,3 +1,4 @@
+import { categoryQuery } from "@/modules/categories/category-resolution";
 import type { AgentContext } from "@/modules/agent/agent.types";
 import { normalizeCategoryName } from "@/modules/categories/category.types";
 import { listHierarchicalCategories } from "@/modules/categories/category.service";
@@ -21,7 +22,9 @@ async function resolveNamedCategory(
   query: AgentPersonalQuery,
   strictLevel: boolean,
 ) {
-  const name = normalizeCategoryName(query.categoryName!);
+  const requested = categoryQuery(query.categoryName!);
+  const name = requested.name;
+  const requestedLevel = requested.level ?? (strictLevel ? query.level : undefined);
   const requestedKind = query.kind;
   const base = { ...query, categoryName: undefined, categoryId: undefined };
   // The existing authorized aggregate exposes historical category identities at both levels.
@@ -44,7 +47,7 @@ async function resolveNamedCategory(
     if (
       id &&
       label &&
-      (!strictLevel || query.level === level) &&
+      (!requestedLevel || requestedLevel === level) &&
       normalizeCategoryName(label) === name &&
       !matches.has(id)
     )
@@ -58,6 +61,7 @@ async function resolveNamedCategory(
     for (const entry of catalog) {
       add(entry.macroId, entry.macroName, "MACRO");
       add(entry.id, entry.name, "MICRO");
+      add(entry.id, entry.path, "MICRO");
     }
   if (matches.size > 1) throw new AmbiguousPersonalCategoryError();
   const selected = matches.entries().next().value;

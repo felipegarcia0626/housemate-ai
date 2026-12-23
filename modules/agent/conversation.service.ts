@@ -1,3 +1,4 @@
+import { catalogResult, parseCatalogRequest } from "./category-catalog";
 import { ExpenseDomainError } from "@/modules/expenses/expense.types";
 import { financialToday, financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
 import { createExpenseTool } from "./tools/create-expense.tool";
@@ -14,7 +15,7 @@ import { getExpensesTool } from "./tools/get-expenses.tool";
 import { getIncomesTool } from "./tools/get-incomes.tool";
 import { getBalanceTool } from "./tools/get-balance.tool";
 import { getPersonalFinancesTool } from "./tools/get-personal-finances.tool";
-import { getCategoriesTool as getCategoriesToolFromTool } from "./tools/get-categories.tool";
+import { getCategoryCatalogTool, getCategoriesTool as getCategoriesToolFromTool } from "./tools/get-categories.tool";
 import { getSharingRulesTool } from "./tools/get-sharing-rules.tool";
 import {
   getPeriodFinancialSummaryTool,
@@ -49,6 +50,7 @@ import type {
   CategoryMovementType,
   HierarchicalCategory,
 } from "@/modules/categories/category.types";
+import { categoryChoicePrompt, findCategoryChoices, selectCategoryChoice, type CategoryChoice } from "@/modules/categories/category-resolution";
 import { normalizeCategoryName } from "@/modules/categories/category.types";
 import { formatCopMoney, proposalDistributionLines } from "./agent-presentation";
 import type {
@@ -116,15 +118,11 @@ async function getCategoriesTool(
 
 async function resolveReadCategory(context: AgentContext, movementType: CategoryMovementType, categoryName: string, level?: "MACRO" | "MICRO") {
   const categories = await getCategoriesTool(context, movementType);
-  const name = normalizeCategoryName(categoryName);
-  const candidates = new Map<string, { label: string; level: "MACRO" | "MICRO" }>();
-  for (const category of categories) {
-    if (level !== "MICRO" && normalizeCategoryName(category.macroName) === name) candidates.set(category.macroId, { label: category.macroName, level: "MACRO" });
-    if (level !== "MACRO" && normalizeCategoryName(category.name) === name) candidates.set(category.id, { label: category.name, level: "MICRO" });
-  }
-  if (candidates.size !== 1) return { error: candidates.size ? periodCategoryFailureMessage("CATEGORY_AMBIGUOUS") : "No encontré esa categoría." } as const;
-  const [id, category] = [...candidates.entries()][0];
-  return { label: category.label, filters: category.level === "MACRO" ? { macroId: id, categoryId: undefined } : { categoryId: id } } as const;
+  const candidates = findCategoryChoices(categories, categoryName, level);
+  if (candidates.length !== 1) return { error: candidates.length ? categoryChoicePrompt(candidates) : "No encontré esa categoría." } as const;
+  const category = candidates[0];
+  const id = category.id;
+  return { label: category.path, filters: category.level === "MACRO" ? { macroId: id, categoryId: undefined } : { categoryId: id } } as const;
 }
 
 function isConfirmation(message: string): boolean {
@@ -836,6 +834,7 @@ type CategoryDecision =
   | { kind: "DIRECT"; category: HierarchicalCategory }
   | { kind: "SUGGEST"; category: HierarchicalCategory }
   | { kind: "MACRO"; macroId: string }
+  | { kind: "AMBIGUOUS"; choices: CategoryChoice[] }
   | { kind: "MANUAL" };
 
 function decideCategory(
@@ -843,6 +842,20 @@ function decideCategory(
   hint: string | null,
   categories: HierarchicalCategory[],
 ): CategoryDecision {
+  const explicitPath = categories.filter(c => hint && [normalizeCategoryName(c.path), normalizeCategoryName(c.name)].includes(normalizeCategoryName(hint).replace(/\s*[→>]\s*/g, " → ")) && containsCategoryName(message.replace(/\s*>\s*/g, " → "), c.path));
+  if (explicitPath.length === 1) return { kind: "DIRECT", category: explicitPath[0] };
+  const explicitLevel = normalizeCategoryName(message).match(/\b(macro(?:categoria)?|micro(?:categoria)?|subcategoria)\s+(?:de\s+)?(.+)$/);
+    const mentionedNames = [...new Set(categories.flatMap(c => [c.name, c.macroName]))].filter(name => containsCategoryName(message, name));
+  const ambiguousMention = mentionedNames.filter(name => findCategoryChoices(categories, name).length > 1 &&
+    !mentionedNames.some(other => normalizeCategoryName(other).length > normalizeCategoryName(name).length && containsCategoryName(other, name)));
+  const term = explicitLevel ? explicitLevel[0] : ambiguousMention.length === 1 ? ambiguousMention[0] : hint?.split("→").at(-1)?.trim();
+  const matches = term ? findCategoryChoices(categories, term) : [];
+  if (matches.length > 1) return { kind: "AMBIGUOUS", choices: matches };
+  if (explicitLevel && matches.length === 1) {
+    const choice = matches[0];
+    if (choice.level === "MACRO") return { kind: "MACRO", macroId: choice.id };
+    return { kind: "DIRECT", category: categories.find(c => c.id === choice.id)! };
+  }
   const explicitMacro = resolveMentionedMacroSelection(message, categories);
   if (explicitMacro && !categories.some((category) => containsCategoryName(message, category.name))) return { kind: "MACRO", macroId: explicitMacro };
   const macroId = hint ? resolveMacroSelection(hint, categories) : null;
@@ -1175,6 +1188,7 @@ async function completeCategoryDraft(
       const nextPayload: CategoryDraftExpensePayload = {
         ...payload,
         selectedMacroId: null,
+        categoryChoices: undefined,
         suggestedCategoryId: null,
         pendingCategoryCreation: null,
         expense: { ...payload.expense, categoryId: currentCategory.id },
@@ -1429,34 +1443,16 @@ async function resolveCorrectionCategory(
   category: Category | null;
   macroId: string | null;
   categories: HierarchicalCategory[];
+  choices: CategoryChoice[];
 }> {
   const categories = await getCategoriesTool(context, movementType);
-  const normalized = normalizeCategoryName(value);
-  if (!normalized) {
-    return { category: null, macroId: null, categories };
-  }
-  const matches = categories.filter(
-    (category) =>
-      category.isActive &&
-      category.movementType === movementType &&
-      category.level === "MICRO" &&
-      (normalizeCategoryName(category.name) === normalized ||
-        normalizeCategoryName(category.path) === normalized),
-  );
-  const macroIds = new Set(
-    categories
-      .filter(
-        (category) =>
-          category.isActive &&
-          category.movementType === movementType &&
-          normalizeCategoryName(category.macroName) === normalized,
-      )
-      .map((category) => category.macroId),
-  );
+  const choices = findCategoryChoices(categories, value);
+  const choice = choices.length === 1 ? choices[0] : undefined;
   return {
-    category: matches.length === 1 ? matches[0] : null,
-    macroId: macroIds.size === 1 ? [...macroIds][0] : null,
+    category: choice?.level === "MICRO" ? categories.find(c => c.id === choice.id)! : null,
+    macroId: choice?.level === "MACRO" ? choice.id : null,
     categories,
+    choices,
   };
 }
 
@@ -1616,8 +1612,8 @@ async function applyPendingProposalCorrection(
   if (expense) delete expense.pendingCorrection;
   if (income) delete income.pendingCorrection;
 
-  async function incomplete(change: CorrectionChange, prompt: string, macroId?: string, categories?: HierarchicalCategory[]) {
-    const pending: PendingCorrection = { changes: requested, field: change.field, prompt, ...(macroId ? { macroId } : {}) };
+  async function incomplete(change: CorrectionChange, prompt: string, macroId?: string, categories?: HierarchicalCategory[], choices?: CategoryChoice[]) {
+    const pending: PendingCorrection = { changes: requested, field: change.field, prompt, ...(macroId ? { macroId } : {}), ...(choices ? { categoryChoices: choices } : {}) };
     const payload = proposal.operationType === "CREATE_EXPENSE"
       ? { ...proposal.payload, expense: { ...proposal.payload.expense, pendingCorrection: pending } }
       : { ...proposal.payload, income: { ...proposal.payload.income, pendingCorrection: pending } };
@@ -1654,6 +1650,7 @@ async function applyPendingProposalCorrection(
       case "category": {
         const selection = await resolveCorrectionCategory(context, value, expense ? "EXPENSE" : "INCOME");
         if (!selection.category) {
+          if (selection.choices.length > 1) return incomplete(change, categoryChoicePrompt(selection.choices), undefined, selection.categories, selection.choices);
           return incomplete(change, selection.macroId ? "Selecciona una categoría específica dentro de esa macro." : "No encontré una categoría única para esa corrección. Indica la categoría.", selection.macroId ?? undefined, selection.categories);
         }
         if (expense) expense.categoryId = selection.category.id;
@@ -1701,6 +1698,12 @@ async function continueProposalCorrection(context: AgentContext, proposal: Pendi
   if (pending.field === "household" || pending.field === "operation") return clarification([pending.field], pending.prompt);
   if (looksLikeMovementRequest(message)) return clarification([pending.field], "Hay una corrección pendiente. Completa el dato solicitado o cancela la propuesta.");
   let value = message;
+  if (pending.categoryChoices?.length) {
+    const categories = await getCategoriesTool(context, categoryMovementType(proposal.operationType));
+    const choice = selectCategoryChoice(pending.categoryChoices, message, categories);
+    if (!choice) return clarification([pending.field], pending.prompt);
+    value = choice.level === "MACRO" ? `macro ${choice.name}` : choice.path;
+  }
   if (pending.macroId) {
     const movementType = proposal.operationType === "CREATE_EXPENSE" ? "EXPENSE" : "INCOME";
     const categories = await getCategoriesTool(context, movementType);
@@ -2435,7 +2438,7 @@ async function completeOperationDraft(
         ? categories.find((item) => item.macroId === selectedMacroId)
         : null;
       const pendingCategoryCreation =
-        categoryDecision.kind !== "SUGGEST" && requestedCategoryName &&
+        categoryDecision.kind !== "SUGGEST" && categoryDecision.kind !== "AMBIGUOUS" && requestedCategoryName &&
         containsCategoryName(categoryEvidenceMessage, requestedCategoryName) &&
         normalizeCategoryName(requestedCategoryName) !==
           normalizeCategoryName(selectedMacro?.macroName ?? "")
@@ -2453,6 +2456,7 @@ async function completeOperationDraft(
         {
           selectedMacroId,
           suggestedCategoryId: categoryDecision.kind === "SUGGEST" ? categoryDecision.category.id : null,
+          categoryChoices: categoryDecision.kind === "AMBIGUOUS" ? categoryDecision.choices : undefined,
           pendingCategoryCreation,
           expense: {
             ...toCategoryExpensePayload(proposal.input),
@@ -2461,6 +2465,7 @@ async function completeOperationDraft(
           },
         },
       );
+      if (categoryDecision.kind === "AMBIGUOUS") return clarification(["categoryId"], categoryChoicePrompt(categoryDecision.choices));
       if (pendingCategoryCreation && selectedMacro) {
         return categoryCreationClarification(
           selectedMacro.macroName,
@@ -2560,7 +2565,7 @@ async function completeOperationDraft(
       ? categories.find((item) => item.macroId === selectedMacroId)
       : null;
     const pendingCategoryCreation =
-      categoryDecision.kind !== "SUGGEST" && requestedCategoryName &&
+      categoryDecision.kind !== "SUGGEST" && categoryDecision.kind !== "AMBIGUOUS" && requestedCategoryName &&
       containsCategoryName(categoryEvidenceMessage, requestedCategoryName) &&
       normalizeCategoryName(requestedCategoryName) !==
         normalizeCategoryName(selectedMacro?.macroName ?? "")
@@ -2578,6 +2583,7 @@ async function completeOperationDraft(
       {
         selectedMacroId,
         suggestedCategoryId: categoryDecision.kind === "SUGGEST" ? categoryDecision.category.id : null,
+          categoryChoices: categoryDecision.kind === "AMBIGUOUS" ? categoryDecision.choices : undefined,
         pendingCategoryCreation,
         income: toCategoryIncomePayload(income.input),
       },
@@ -2592,6 +2598,7 @@ async function completeOperationDraft(
       description: income.input.description,
       categoryId: income.input.categoryId,
     });
+    if (categoryDecision.kind === "AMBIGUOUS") return clarification(["categoryId"], categoryChoicePrompt(categoryDecision.choices));
     if (pendingCategoryCreation && selectedMacro) {
       return categoryCreationClarification(
         selectedMacro.macroName,
@@ -2642,6 +2649,8 @@ export async function processAgentMessage(
 ): Promise<AgentMessageResult> {
   await assertAgentExecutionCurrent(context);
   const message = input.message.trim();
+  const catalog = parseCatalogRequest(message);
+  if (catalog) return catalogResult(catalog, async type => { await assertAgentExecutionCurrent(context); return getCategoryCatalogTool(context, type); });
   let activeDraft: AgentDraft | null;
   try {
     activeDraft = await getActiveAgentDraft(context);
@@ -2810,6 +2819,7 @@ export async function processAgentMessage(
       if (reconciled) activeDraft = null;
     }
     if (activeDraft?.status === "AWAITING_CATEGORY") {
+      if (activeDraft.payload.categoryChoices?.length) return clarification(["categoryId"], categoryChoicePrompt(activeDraft.payload.categoryChoices));
       return categoryClarification(
         context,
         undefined,
@@ -2976,6 +2986,7 @@ export async function processAgentMessage(
       const updated = await updateCategoryDraft(context, categoryDraft.id, {
         ...categoryDraft.payload,
         selectedMacroId: null,
+        categoryChoices: undefined,
         suggestedCategoryId: null,
         pendingCategoryCreation: null,
       }, categoryDraft.updatedAt);
@@ -3015,6 +3026,13 @@ export async function processAgentMessage(
       context,
       categoryMovementType(categoryDraft.operationType),
     );
+    if (categoryDraft.payload.categoryChoices?.length) {
+      const choice = selectCategoryChoice(categoryDraft.payload.categoryChoices, message, categories);
+      if (!choice) return clarification(["categoryId"], categoryChoicePrompt(categoryDraft.payload.categoryChoices));
+      if (choice.level === "MICRO") return completeCategoryDraft(context, categoryDraft, categories.find(c => c.id === choice.id)!);
+      await updateCategoryDraft(context, categoryDraft.id, { ...categoryDraft.payload, categoryChoices: undefined, selectedMacroId: choice.id }, categoryDraft.updatedAt);
+      return categoryClarification(context, "Ahora elige una categoría específica.", categoryMovementType(categoryDraft.operationType), choice.id, categories);
+    }
     const selectedMacroId = categoryDraft.payload.selectedMacroId ?? null;
     if (selectedMacroId && !categories.some((item) => item.macroId === selectedMacroId)) {
       const updated = await updateCategoryDraft(context, categoryDraft.id, {
@@ -3328,13 +3346,26 @@ export async function processAgentMessage(
   const focus = financialQueryFocus(message);
   const balanceFirst = /\b(balance|resultado econ[oó]mico|neto financiero)\b/i.test(message) && !/\bresum\w*\b/i.test(message);
   const explicitLevel = /\b(?:categor[ií]a\s+(macro|micro)|(macro|micro)categor[ií]a)\b/i.exec(message);
-  const requestedCategoryLevel = (explicitLevel?.[1] ?? explicitLevel?.[2])?.toUpperCase() as "MACRO" | "MICRO" | undefined;
+  const requestedCategoryLevel = (/\bsubcategor[ií]a\b/i.test(message) ? "MICRO" : (explicitLevel?.[1] ?? explicitLevel?.[2])?.toUpperCase()) as "MACRO" | "MICRO" | undefined;
+  const categoryNameFromMessage = async (name: unknown, movementType: CategoryMovementType) => {
+    if (typeof name !== "string") return name;
+    const raw = message.replace(/\s*[→>]\s*/g, " → ");
+    const path = name.replace(/\s*[→>]\s*/g, " → ");
+    if (path.includes(" → ") && containsCategoryName(raw, path)) return path;
+    if (raw.includes(" → ")) {
+      const categories = await getCategoriesTool(context, movementType);
+      const matches = categories.filter(c => containsCategoryName(raw, c.path) &&
+        (normalizeCategoryName(c.name) === normalizeCategoryName(name) || normalizeCategoryName(c.path) === normalizeCategoryName(name.replace(/\s*[→>]\s*/g, " → "))));
+      if (matches.length === 1) return matches[0].path;
+    }
+    return /[→>]/.test(name) ? name.split(/[→>]/).at(-1)!.trim() : name;
+  };
   if (interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ||
       interpretation.kind === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY_TOOL_CALL") {
     if (interpretation.arguments && typeof interpretation.arguments === "object" && !Array.isArray(interpretation.arguments)) {
       const args = interpretation.arguments as Record<string, unknown>;
       const levelField = interpretation.kind === "GET_PERIOD_FINANCIAL_SUMMARY_TOOL_CALL" ? "categoryLevel" : "level";
-      interpretation = { ...interpretation, arguments: { ...args, ...relativePeriod,
+      interpretation = { ...interpretation, arguments: { ...args, ...relativePeriod, categoryName: await categoryNameFromMessage(args.categoryName, focus === "income" ? "INCOME" : "EXPENSE"),
         ...(requestedCategoryLevel ? { [levelField]: requestedCategoryLevel } : typeof args.categoryName === "string" && args.categoryName.trim() && args[levelField] == null ? { [levelField]: "MACRO" } : {}),
       } };
     }
@@ -3342,6 +3373,10 @@ export async function processAgentMessage(
     interpretation = { ...interpretation, filters: { ...interpretation.filters, ...relativePeriod } };
   }
 
+  if ((interpretation.kind === "GET_EXPENSES" || interpretation.kind === "GET_INCOMES") && interpretation.filters.categoryName) {
+    const categoryName = await categoryNameFromMessage(interpretation.filters.categoryName, interpretation.kind === "GET_EXPENSES" ? "EXPENSE" : "INCOME");
+    if (typeof categoryName === "string") interpretation = { ...interpretation, filters: { ...interpretation.filters, categoryName } };
+  }
   if (context.personal) {
     const byHousehold = /(?:por|entre)\s+(?:hogares?|households?)/i.test(input.message);
     const comparePrevious = /compar|per[ií]odo anterior/i.test(input.message);
@@ -3540,11 +3575,7 @@ export async function processAgentMessage(
     };
   }
   if (interpretation.kind === "GET_CATEGORIES") {
-    return {
-      type: "READ_RESULT",
-      operation: "GET_CATEGORIES",
-      data: await getCategoriesTool(context),
-    };
+    return catalogResult(parseCatalogRequest("Ver categorías")!, async type => { await assertAgentExecutionCurrent(context); return getCategoryCatalogTool(context, type); });
   }
   if (interpretation.kind === "GET_SHARING_RULES") {
     await assertAgentExecutionCurrent(context);
@@ -3635,7 +3666,7 @@ export async function processAgentMessage(
         ? categories.find((item) => item.macroId === selectedMacroId)
         : null;
       const pendingCategoryCreation =
-        categoryDecision.kind !== "SUGGEST" && requestedCategoryName &&
+        categoryDecision.kind !== "SUGGEST" && categoryDecision.kind !== "AMBIGUOUS" && requestedCategoryName &&
         containsCategoryName(message, requestedCategoryName) &&
         normalizeCategoryName(requestedCategoryName) !==
           normalizeCategoryName(selectedMacro?.macroName ?? "")
@@ -3652,6 +3683,7 @@ export async function processAgentMessage(
         {
           selectedMacroId,
           suggestedCategoryId: categoryDecision.kind === "SUGGEST" ? categoryDecision.category.id : null,
+          categoryChoices: categoryDecision.kind === "AMBIGUOUS" ? categoryDecision.choices : undefined,
           pendingCategoryCreation,
           income: toCategoryIncomePayload(incomeInput),
         },
@@ -3667,6 +3699,7 @@ export async function processAgentMessage(
         description: incomeInput.description,
         categoryId: incomeInput.categoryId,
       });
+      if (categoryDecision.kind === "AMBIGUOUS") return clarification(["categoryId"], categoryChoicePrompt(categoryDecision.choices));
       if (pendingCategoryCreation && selectedMacro) {
         return categoryCreationClarification(
           selectedMacro.macroName,
@@ -3762,7 +3795,7 @@ export async function processAgentMessage(
       ? categories.find((item) => item.macroId === selectedMacroId)
       : null;
     const pendingCategoryCreation =
-      categoryDecision.kind !== "SUGGEST" && requestedCategoryName &&
+      categoryDecision.kind !== "SUGGEST" && categoryDecision.kind !== "AMBIGUOUS" && requestedCategoryName &&
       containsCategoryName(message, requestedCategoryName) &&
       normalizeCategoryName(requestedCategoryName) !==
         normalizeCategoryName(selectedMacro?.macroName ?? "")
@@ -3779,11 +3812,13 @@ export async function processAgentMessage(
       {
         selectedMacroId,
         suggestedCategoryId: categoryDecision.kind === "SUGGEST" ? categoryDecision.category.id : null,
+          categoryChoices: categoryDecision.kind === "AMBIGUOUS" ? categoryDecision.choices : undefined,
         pendingCategoryCreation,
         expense: toCategoryExpensePayload(proposal.input),
       },
       "CREATE_EXPENSE",
     );
+    if (categoryDecision.kind === "AMBIGUOUS") return clarification(["categoryId"], categoryChoicePrompt(categoryDecision.choices));
     if (pendingCategoryCreation && selectedMacro) {
       return categoryCreationClarification(
         selectedMacro.macroName,

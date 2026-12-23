@@ -99,6 +99,19 @@ function compareText(left: string, right: string): number {
   return 0;
 }
 
+export async function listActiveCategoryMacros(movementType: CategoryMovementType): Promise<Category[]> {
+  const { data, error } = await getSupabaseAdminClient()
+    .from("tb_categories")
+    .select("id,name")
+    .eq("movement_type", movementType)
+    .eq("level", "MACRO")
+    .eq("is_active", true)
+    .is("parent_id", null)
+    .order("name", { ascending: true })
+    .order("id", { ascending: true });
+  if (error) throw new CategoryRepositoryError(error, "PERSISTENCE", "list_active_category_macros");
+  return ((data ?? []) as CategoryRow[]).map(({ id, name }) => ({ id, name }));
+}
 export async function listHierarchicalCategories(
   movementType: CategoryMovementType,
 ): Promise<HierarchicalCategory[]> {

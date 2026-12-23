@@ -1,5 +1,6 @@
 import {
   listCategories,
+  listActiveCategoryMacros,
   listHierarchicalCategories,
 } from "@/modules/categories/category.service";
 import type {
@@ -31,4 +32,13 @@ export async function getCategoriesTool(
   }
 
   return listCategories();
+}
+
+export async function getCategoryCatalogTool(_context: AgentContext, movementType: CategoryMovementType) {
+  if (!isCategoryMovementType(movementType)) throw new Error("Invalid category movement type.");
+  const [macros, micros] = await Promise.all([
+    listActiveCategoryMacros(movementType),
+    listHierarchicalCategories(movementType),
+  ]);
+  return { macros, micros };
 }

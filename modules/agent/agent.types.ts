@@ -50,6 +50,7 @@ export interface PendingCorrection {
   field: import("@/infrastructure/openai/openai.adapter").CorrectionField;
   prompt: string;
   macroId?: string;
+  categoryChoices?: import("@/modules/categories/category-resolution").CategoryChoice[];
   awaitingField?: boolean;
 }
 

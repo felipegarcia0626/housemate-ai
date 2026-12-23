@@ -1,3 +1,4 @@
+import { categoryQuery } from "@/modules/categories/category-resolution";
 import { normalizeCategoryName } from "@/modules/categories/category.types";
 import { calculateExpenseCategoryAttribution } from "./dashboard-calculator";
 import type {
@@ -132,11 +133,12 @@ export function calculatePeriodExpenseCategorySummary(
   const byId = categoryMap(data.categories);
   let selected: DashboardCategoryTaxonomyRow | null = null;
   if (input.categoryName !== null) {
-    const normalized = normalizeCategoryName(input.categoryName);
+    const query = categoryQuery(input.categoryName);
+    const level = query.level ?? (strictLevel ? input.level : undefined);
     const candidates = data.categories.filter((row) =>
       row.movementType === "EXPENSE" &&
-      (strictLevel ? row.level === input.level : row.level === "MACRO" || row.level === "MICRO") &&
-      normalizeCategoryName(row.name) === normalized,
+      (level ? row.level === level : row.level === "MACRO" || row.level === "MICRO") &&
+      (normalizeCategoryName(row.name) === query.name || (row.parentId && byId.get(row.parentId.toLowerCase()) && normalizeCategoryName(`${byId.get(row.parentId.toLowerCase())!.name} → ${row.name}`) === query.name)),
     );
     if (candidates.length > 1) return failure(input, "CATEGORY_AMBIGUOUS");
     if (candidates.length === 0) return failure(input, "CATEGORY_UNRESOLVED");

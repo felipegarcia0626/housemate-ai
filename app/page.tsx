@@ -2294,8 +2294,7 @@ function HomePageContent() {
         lines.push(`Monto: ${agentMoney(expense.totalAmount)}`);
       if (expense?.expenseDate?.trim())
         lines.push(`Fecha: ${humanDate(expense.expenseDate)}`);
-      if (expense?.description?.trim())
-        lines.push(`Descripción: ${expense.description.trim()}`);
+      lines.push(`📝 Descripción: ${expense?.description?.trim() || "Sin descripción"}`);
       const categoryName = expense?.categoryId
         ? expenseCategories.find((category) => category.id === expense.categoryId)?.path
         : undefined;
@@ -2316,8 +2315,7 @@ function HomePageContent() {
         lines.push(`Monto: ${agentMoney(income.amount)}`);
       if (income?.incomeDate?.trim())
         lines.push(`Fecha: ${humanDate(income.incomeDate)}`);
-      if (income?.description?.trim())
-        lines.push(`Descripción: ${income.description.trim()}`);
+      lines.push(`📝 Descripción: ${income?.description?.trim() || "Sin descripción"}`);
       const categoryName = income?.categoryId
         ? incomeCategoryLabel(income.categoryId)
         : undefined;
@@ -2357,8 +2355,7 @@ function HomePageContent() {
         lines.push(`💰 Monto: ${agentMoney(expense.totalAmount)}`);
       if (expense?.expenseDate?.trim())
         lines.push(`📅 Fecha: ${humanDate(expense.expenseDate)}`);
-      if (expense?.description?.trim())
-        lines.push(`📝 Descripción: ${expense.description.trim()}`);
+      lines.push(`📝 Descripción: ${expense?.description?.trim() || "Sin descripción"}`);
       if (expense?.merchant?.trim())
         lines.push(`🏪 Comercio: ${expense.merchant.trim()}`);
       const payerName = expense?.paidByMemberId
@@ -2384,8 +2381,7 @@ function HomePageContent() {
         lines.push(`💰 Monto: ${agentMoney(income.amount)}`);
       if (income?.incomeDate?.trim())
         lines.push(`📅 Fecha: ${humanDate(income.incomeDate)}`);
-      if (income?.description?.trim())
-        lines.push(`📝 Descripción: ${income.description.trim()}`);
+      lines.push(`📝 Descripción: ${income?.description?.trim() || "Sin descripción"}`);
       const categoryName =
         income?.categoryPath ??
         (income?.categoryId
@@ -2519,6 +2515,7 @@ function HomePageContent() {
     }
 
     if (result.operation === "GET_CATEGORIES") {
+      if (result.message) return result.message;
       const categories = Array.isArray(result.data) ? result.data : [];
       if (categories.length === 0) return "No hay categorías disponibles.";
       return [

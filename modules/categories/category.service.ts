@@ -3,6 +3,7 @@ import {
   createOrReuseMicroCategory as createOrReuseMicroCategoryInRepository,
   listHierarchicalCategories as listHierarchicalCategoriesInRepository,
   listCategories as listCategoriesInRepository,
+  listActiveCategoryMacros as listActiveCategoryMacrosInRepository,
 } from "./category.repository";
 import {
   CategoryDomainError,
@@ -28,6 +29,14 @@ export async function listCategories(): Promise<Category[]> {
       "Categories could not be loaded.",
       error,
     );
+  }
+}
+
+export async function listActiveCategoryMacros(movementType: CategoryMovementType): Promise<Category[]> {
+  try {
+    return await listActiveCategoryMacrosInRepository(movementType);
+  } catch (error) {
+    throw new CategoryDomainError("PERSISTENCE_ERROR", "Categories could not be loaded.", error);
   }
 }
 

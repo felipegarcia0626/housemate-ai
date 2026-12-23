@@ -306,8 +306,7 @@ function renderUpdatedProposal(
       lines.push(`Monto: ${formatCopMoney(expense.totalAmount)}`);
     if (expense.expenseDate?.trim())
       lines.push(`Fecha: ${formatWhatsAppDate(expense.expenseDate)}`);
-    if (expense.description?.trim())
-      lines.push(`Descripción: ${expense.description.trim()}`);
+    lines.push(`📝 Descripción: ${expense?.description?.trim() || "Sin descripción"}`);
     const categoryName = expense.categoryId
       ? labels.categories.get(expense.categoryId)
       : undefined;
@@ -331,8 +330,7 @@ function renderUpdatedProposal(
       lines.push(`Monto: ${formatCopMoney(income.amount)}`);
     if (income.incomeDate?.trim())
       lines.push(`Fecha: ${formatWhatsAppDate(income.incomeDate)}`);
-    if (income.description?.trim())
-      lines.push(`Descripción: ${income.description.trim()}`);
+    lines.push(`📝 Descripción: ${income?.description?.trim() || "Sin descripción"}`);
     const categoryName = income.categoryId
       ? labels.categories.get(income.categoryId)
       : undefined;
@@ -417,8 +415,7 @@ function renderCreatedProposal(
     const expense = payload.expense;
     lines.push(`💰 Monto: ${formatCopMoney(expense.totalAmount)}`);
     lines.push(`📅 Fecha: ${formatWhatsAppDate(expense.expenseDate)}`);
-    if (expense.description?.trim())
-      lines.push(`📝 Descripción: ${expense.description.trim()}`);
+    lines.push(`📝 Descripción: ${expense?.description?.trim() || "Sin descripción"}`);
     if (expense.merchant?.trim())
       lines.push(`🏪 Comercio: ${expense.merchant.trim()}`);
     const payerName = expense.paidByMemberId
@@ -435,8 +432,7 @@ function renderCreatedProposal(
     const income = payload.income;
     lines.push(`💰 Monto: ${formatCopMoney(income.amount)}`);
     lines.push(`📅 Fecha: ${formatWhatsAppDate(income.incomeDate)}`);
-    if (income.description?.trim())
-      lines.push(`📝 Descripción: ${income.description.trim()}`);
+    lines.push(`📝 Descripción: ${income?.description?.trim() || "Sin descripción"}`);
     const categoryLine = proposalCategoryLine(
       income.categoryId,
       income.categoryPath,
@@ -478,6 +474,7 @@ function renderAgentResult(
         return result.message ?? "No pude completar la consulta por categoría.";
       }
       if (result.operation === "GET_CATEGORIES") {
+      if (result.message) return result.message;
         const data = (result as AgentReadResult).data as Category[];
         return `Categorías: ${data.map((category) => category.name).join(", ") || "ninguna"}.`;
       }
