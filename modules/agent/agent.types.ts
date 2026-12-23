@@ -45,12 +45,20 @@ export type ExpenseProposalInput = Omit<
   "createdBy" | "source"
 >;
 
+export interface PendingCorrection {
+  changes: import("@/infrastructure/openai/openai.adapter").CorrectionChange[];
+  field: import("@/infrastructure/openai/openai.adapter").CorrectionField;
+  prompt: string;
+  macroId?: string;
+  awaitingField?: boolean;
+}
+
 export interface PendingExpenseProposalPayload {
   actorMemberId: string;
   source: ExpenseSource;
   /** Identifies the AgentDraft that originated this proposal, when applicable. */
   draftId?: string;
-  expense: ExpenseProposalInput;
+  expense: ExpenseProposalInput & { pendingCorrection?: PendingCorrection };
 }
 
 export interface PendingExpenseProposal {
@@ -73,7 +81,7 @@ export interface PendingIncomeProposalPayload {
   source: ExpenseSource;
   /** Identifies the AgentDraft that originated this proposal, when applicable. */
   draftId?: string;
-  income: IncomeCreateInput;
+  income: IncomeCreateInput & { pendingCorrection?: PendingCorrection };
 }
 
 export interface PendingIncomeProposal {
@@ -188,6 +196,8 @@ export class AgentDomainError extends Error {
 export interface AgentMessageInput {
   message: string;
   proposalId?: string;
+  proposalVersion?: string | null;
+  presentedProposalId?: string | null;
 }
 
 export interface AgentClarificationResult {
@@ -198,12 +208,15 @@ export interface AgentClarificationResult {
 }
 
 export interface AgentProposalMessageResult extends ExpenseProposalResult {
+  proposalVersion?: string;
   type: "PROPOSAL_CREATED";
   operationType: "CREATE_EXPENSE" | "CREATE_INCOME";
   payload: AgentProposalPresentationPayload;
 }
 
 export interface AgentProposalUpdatedMessageResult {
+  proposalVersion?: string;
+  message?: string;
   type: "PROPOSAL_UPDATED";
   proposalId: string;
   operationType: "CREATE_EXPENSE" | "CREATE_INCOME";

@@ -1616,6 +1616,136 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
+  if (process.argv.includes("--h014")) {
+    includeMarketCategory = true;
+    const now = new Date("2026-12-22T18:00:00Z");
+    const incomeTool = load(path.join(root, "modules", "agent", "tools", "create-income.tool.ts"));
+    const testExpense = { ...expenseInput, totalAmount: 50000, description: "Original", splits: [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }] };
+    for (const source of ["WEB", "WHATSAPP"]) {
+      const makeContext = key => {
+        const ctx = { ...contextA, source, conversationKey: "H014-" + source + "-" + key };
+        return source === "WHATSAPP" ? withWhatsAppExecution(ctx) : ctx;
+      };
+      const ask = (context, message, changes, version) => conversation.processAgentMessage(context, { message, ...(version ? { proposalVersion: version } : {}) }, async () => ({ kind: "CORRECTION", changes }), now);
+      const context = makeContext("expense");
+      const original = await tool.createExpenseTool(context, testExpense);
+      const expenseCount = createdExpenses.length;
+      const row = () => proposals.find(p => p.id === original.proposalId);
+      const update = await ask(context, "Cambiar monto a 10000 y descripción a Almuerzo", [{ field: "amount", value: "10000" }, { field: "description", value: "Almuerzo" }]);
+      assert.equal(update.type, "PROPOSAL_UPDATED", JSON.stringify(update));
+      assert.equal(update.proposalId, original.proposalId);
+      assert.equal(row().payload.expense.totalAmount, 10000);
+      assert.equal(row().payload.expense.description, "Almuerzo");
+      assert.deepEqual(row().payload.expense.splits, testExpense.splits);
+      assert.equal(createdExpenses.length, expenseCount);
+      const date = await ask(context, "Cambiar fecha a ayer", [{ field: "date", value: "ayer" }]);
+      assert.equal(date.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.expenseDate, "2026-12-21");
+      const literal = await ask(context, "Cambiar descripción a: Cambiar monto a 1", []);
+      assert.equal(literal.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.description, "Cambiar monto a 1");
+      assert.equal(row().payload.expense.totalAmount, 10000);
+      const cleared = await ask(context, "Elimina la descripción", []);
+      assert.equal(cleared.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.description, null);
+      const payer = await ask(context, "Cambiar pagador a Alejandra", [{ field: "payer", value: "Alejandra" }]);
+      assert.equal(payer.type, "PROPOSAL_UPDATED");
+      assert.equal(row().payload.expense.paidByMemberId, memberB);
+      assert.deepEqual(row().payload.expense.splits, testExpense.splits);
+      const split = await ask(context, "Cambiar distribución a 70% Felipe, 30% Alejandra", [{ field: "distribution", value: "Felipe 70%, Alejandra 30%" }]);
+      assert.equal(split.type, "PROPOSAL_UPDATED");
+      assert.deepEqual(row().payload.expense.splits, [{ householdMemberId: memberA, percentage: 70 }, { householdMemberId: memberB, percentage: 30 }]);
+      const beforeIncomplete = row().payload.expense.totalAmount;
+      const incomplete = await ask(context, "Cambiar monto a 20000 y categoría a Alimentación", [{ field: "amount", value: "20000" }, { field: "category", value: "Alimentación" }]);
+      assert.equal(incomplete.type, "CLARIFICATION_REQUIRED", JSON.stringify(incomplete));
+      assert.ok(row().payload.expense.pendingCorrection);
+      assert.equal(row().payload.expense.totalAmount, beforeIncomplete);
+      const blocked = await conversation.processAgentMessage(context, { message: "Sí" });
+      assert.equal(blocked.type, "CLARIFICATION_REQUIRED");
+      assert.equal(createdExpenses.length, expenseCount);
+      await expectAgentError(agentService.confirmAgentProposal(context, original.proposalId), "PROPOSAL_NOT_AVAILABLE");
+      const otherSource = source === "WEB" ? "WHATSAPP" : "WEB";
+      const isolated = { ...context, source: otherSource };
+      const foreignChannel = otherSource === "WHATSAPP" ? withWhatsAppExecution(isolated) : isolated;
+      assert.equal((await conversation.processAgentMessage(foreignChannel, { message: "Sí" })).message, "No tienes ninguna operación pendiente por confirmar.");
+      const otherContext = { ...context, householdId: householdB, actorMemberId: memberB };
+      const foreignHousehold = source === "WHATSAPP" ? withWhatsAppExecution(otherContext) : otherContext;
+      assert.equal((await conversation.processAgentMessage(foreignHousehold, { message: "Sí" })).message, "No tienes ninguna operación pendiente por confirmar.");
+      assert.equal(row().payload.expense.totalAmount, beforeIncomplete);
+      // Fresh service entry point and persisted draft, then category option.
+      const selected = await conversation.processAgentMessage(context, { message: "1" }, undefined, now);
+      assert.equal(selected.type, "PROPOSAL_UPDATED", JSON.stringify(selected));
+      assert.equal(row().payload.expense.totalAmount, 20000);
+      assert.equal(row().payload.expense.categoryId, "category-market");
+      assert.equal(row().payload.expense.pendingCorrection, undefined);
+      const fixed = await ask(context, "Cambiar distribución a Felipe 1000 y Alejandra 19000", [{ field: "distribution", value: "Felipe 1000 y Alejandra 19000" }]);
+      assert.equal(fixed.type, "CLARIFICATION_REQUIRED");
+      assert.ok(row().payload.expense.pendingCorrection);
+      const finished = await conversation.processAgentMessage(context, { message: "50/50" }, undefined, now);
+      assert.equal(finished.type, "PROPOSAL_UPDATED");
+      assert.deepEqual(row().payload.expense.splits, testExpense.splits);
+      if (source === "WEB") {
+        const stale = await conversation.processAgentMessage(context, { message: "Sí", proposalVersion: original.version });
+        assert.equal(stale.type, "PROPOSAL_UPDATED");
+        const reloaded = await conversation.processAgentMessage(context, { message: "Sí", proposalVersion: null, presentedProposalId: null });
+        assert.equal(reloaded.type, "PROPOSAL_UPDATED");
+        assert.equal(reloaded.proposalVersion, finished.proposalVersion);
+        assert.equal(createdExpenses.length, expenseCount);
+      }
+      const confirmed = await conversation.processAgentMessage(context, { message: "Sí", proposalVersion: finished.proposalVersion });
+      assert.equal(confirmed.type, "CONFIRMED");
+      assert.equal(createdExpenses.length, expenseCount + 1);
+      assert.equal(createdExpenses.at(-1).input.totalAmount, 20000);
+      const distributions = source === "WEB" ? createdExpenses.at(-1).input.distributions : operations.findLast(op => op.name === "fn_confirm_whatsapp_expense_event").args.p_distributions;
+      assert.equal(distributions[0].amount, 10000);
+      assert.equal((await conversation.processAgentMessage(context, { message: "Sí" })).message, "✅ Este gasto ya fue registrado correctamente. No necesitas confirmarlo de nuevo.");
+      assert.equal(createdExpenses.length, expenseCount + 1);
+      const terminal = await ask(context, "Cambiar monto a 1", [{ field: "amount", value: "1" }]);
+      assert.match(terminal.message, /propuesta activa/);
+
+      const incomeContext = makeContext("income");
+      const incomeOriginal = await incomeTool.createIncomeTool(incomeContext, { memberId: memberA, amount: 1000, incomeDate: "2026-12-22", description: "original", categoryId: "category-income-salary" });
+      const incomeBefore = createdIncomes.length;
+      const incomeUpdated = await ask(incomeContext, "Cambiar monto a 2000 y descripción a sueldo", [{ field: "amount", value: "2000" }, { field: "description", value: "sueldo" }]);
+      assert.equal(incomeUpdated.type, "PROPOSAL_UPDATED");
+      assert.equal(incomeUpdated.proposalId, incomeOriginal.proposalId);
+      assert.equal(incomeUpdated.payload.income.memberId, memberA);
+      assert.equal(incomeUpdated.payload.income.amount, 2000);
+      assert.equal((await conversation.processAgentMessage(incomeContext,{message:"Sí",proposalVersion:incomeUpdated.proposalVersion})).type, "CONFIRMED");
+      assert.equal(createdIncomes.length, incomeBefore + 1);
+      assert.equal(createdIncomes.at(-1).input.amount, 2000);
+
+      const invalidCtx = makeContext("invalid");
+      const invalidProposal = await tool.createExpenseTool(invalidCtx, testExpense);
+      const invalid = await ask(invalidCtx, "Cambiar monto a -5", [{ field: "amount", value: "-5" }]);
+      assert.equal(invalid.type, "CLARIFICATION_REQUIRED");
+      assert.equal(proposals.find(p=>p.id===invalidProposal.proposalId).payload.expense.totalAmount, 50000);
+      assert.equal((await conversation.processAgentMessage(invalidCtx,{message:"Sí"})).type, "CLARIFICATION_REQUIRED");
+      const corrected = await conversation.processAgentMessage(invalidCtx,{message:"10000"},undefined,now);
+      assert.equal(corrected.type,"PROPOSAL_UPDATED");
+      const destination = await ask(invalidCtx, "Cambiar hogar a Familia", [{field:"household",value:"Familia"}]);
+      assert.equal(destination.type,"CLARIFICATION_REQUIRED");
+      assert.match(destination.message,/fijos/);
+      assert.equal((await conversation.processAgentMessage(invalidCtx,{message:"Cancelar"})).type,"REJECTED");
+      assert.equal(createdExpenses.length,expenseCount+1);
+      const operationCtx = makeContext("operation-immutable");
+      const operationProposal = await tool.createExpenseTool(operationCtx,testExpense);
+      const operationChange = await ask(operationCtx,"Cambiar tipo a ingreso",[{field:"operation",value:"ingreso"}]);
+      assert.match(operationChange.message,/fijos/);
+      assert.equal(proposals.find(p=>p.id===operationProposal.proposalId).operation_type,"CREATE_EXPENSE");
+      await conversation.processAgentMessage(operationCtx,{message:"Cancelar"});
+      const personalCtx = { ...makeContext("personal-distribution"), personal: true };
+      await tool.createExpenseTool(personalCtx,{...testExpense,splits:[{householdMemberId:memberA,percentage:100}]});
+      const personalSplit = await ask(personalCtx,"Cambiar distribución a 50/50",[{field:"distribution",value:"50/50"}]);
+      assert.equal(personalSplit.type,"CLARIFICATION_REQUIRED");
+      assert.match(personalSplit.message,/100%/);
+      assert.equal((await conversation.processAgentMessage(personalCtx,{message:"Sí"})).type,"CLARIFICATION_REQUIRED");
+      await conversation.processAgentMessage(personalCtx,{message:"Cancelar"});
+      assert.equal(createdExpenses.length,expenseCount+1);
+      console.log("PASS H0.1.4 " + source + ": multi-field correction, persisted lock, stale version, categories, split, cancellation, terminal and idempotency");
+    }
+    return;
+  }
   if (process.argv.includes("--h011") || process.argv.includes("--h012") || process.argv.includes("--h013")) {
     const clock = new Date("2026-12-22T01:46:00Z");
     const later = new Date("2026-12-22T06:00:00Z");
@@ -7950,7 +8080,8 @@ async function main() {
     { message: "pagó Felipe" },
   );
   assert.equal(incompatibleIncomeCorrection.type, "CLARIFICATION_REQUIRED");
-  assert.equal(incompatibleIncomeRow.updated_at, incompatibleIncomeUpdatedAt);
+  assert.notEqual(incompatibleIncomeRow.updated_at, incompatibleIncomeUpdatedAt);
+  assert.ok(incompatibleIncomeRow.payload.income.pendingCorrection);
   assert.equal(incompatibleIncomeRow.payload.income.amount, 700);
   await conversation.processAgentMessage(incompatibleIncomeContext, {
     message: "no",
@@ -8066,13 +8197,14 @@ async function main() {
       { message: testCase.message },
     );
     assert.equal(invalidResult.type, "CLARIFICATION_REQUIRED");
-    assert.equal(invalidCorrectionRow.updated_at, invalidCorrectionUpdatedAt);
+    assert.notEqual(invalidCorrectionRow.updated_at, invalidCorrectionUpdatedAt);
+    assert.ok(invalidCorrectionRow.payload.expense.pendingCorrection);
     assert.equal(invalidCorrectionRow.payload.expense.totalAmount, 1000);
   }
   await conversation.processAgentMessage(invalidCorrectionContext, {
     message: "no",
   });
-  console.log("PASS invalid and incompatible corrections do not mutate proposals");
+  console.log("PASS invalid and incompatible corrections preserve financial proposal data and block confirmation");
 
   mockInterpretation = { kind: "UNSUPPORTED" };
   const shortInputContext = {
@@ -8255,7 +8387,12 @@ async function main() {
   assert.equal(macroCorrection.type, "CLARIFICATION_REQUIRED");
   assert.equal(proposals.length, beforeMacroCorrectionProposals);
   assert.equal(createdExpenses.length, correctionPrefixBeforeExpenses);
-  console.log("PASS category correction rejects macro-only selections");
+  const macroBlocked = await conversation.processAgentMessage(correctionPrefixContext, { message: "Sí" });
+  assert.equal(macroBlocked.type, "CLARIFICATION_REQUIRED");
+  const macroResolved = await conversation.processAgentMessage(correctionPrefixContext, { message: "Salud" });
+  assert.equal(macroResolved.type, "PROPOSAL_UPDATED");
+  assert.equal(macroResolved.payload.expense.categoryId, "category-salud");
+  console.log("PASS category correction blocks confirmation until the microcategory is selected");
   mockInterpretation = {
     kind: "CORRECTION",
     field: "payer",
@@ -9037,14 +9174,14 @@ async function main() {
   ).length, 1);
   assert.equal(normalNoFallbackOperations.some(
     ({ type, name }) => type === "auth_rpc" && name === "fn_get_web_active_pending_proposal",
-  ), false);
+  ), true);
   assert.equal(normalNoFallbackOperations.some(
     ({ type, table }) => type === "from" && table === "tb_pending_proposals",
   ), false);
   await conversation.processAgentMessage(normalNoFallbackContext, {
     message: "no",
   });
-  console.log("PASS normal creation avoids contextual pending lookup");
+  console.log("PASS normal creation checks for persisted corrections without direct proposal table access");
 
   const fallbackIsolationContext = {
     ...contextA,

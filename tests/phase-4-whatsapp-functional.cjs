@@ -1495,7 +1495,7 @@ async function runHarness() {
   );
   assert.doesNotMatch(
     candidateVisibleText,
-    /Sí, confirmar|Operación confirmada/,
+    /Sí para confirmar|Operación confirmada/,
   );
   console.log(
     "PASS WhatsApp renders candidate clarification without a confirmable proposal",
@@ -1547,7 +1547,7 @@ async function runHarness() {
     );
     assert.match(
       visibleText,
-      /responde "sí" para confirmar o "no" para rechazar/i,
+      /Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar/i,
     );
   }
   assert.equal(agentCalls.length, presentationAgentCallsBefore + 4);
@@ -1824,7 +1824,7 @@ async function runHarness() {
   assert.match(updatedExpenseText, /Alejandra/);
   assert.match(updatedExpenseText, /Reparto:/);
   assert.match(updatedExpenseText, /50\.00%/);
-  assert.match(updatedExpenseText, /Responde "sí" para confirmar/);
+  assert.match(updatedExpenseText, /Escribe Sí para confirmar|Responde "sí" para confirmar/);
   assert.doesNotMatch(updatedExpenseText, /42000000-/);
   console.log(
     "PASS WhatsApp corrected Expense proposal renders updated fields",
@@ -2299,9 +2299,9 @@ async function runHarness() {
     );
   }
   assert.match(categoryCreationMessages[0], /Mascota → Veterinaria/);
-  assert.match(categoryCreationMessages[0], /Responde "sí"/);
+  assert.match(categoryCreationMessages[0], /Responde "sí"|Escribe Sí para confirmar/);
   assert.match(categoryCreationMessages[1], /Mascota → Veterinaria/);
-  assert.match(categoryCreationMessages[1], /Responde "sí" para confirmar/);
+  assert.match(categoryCreationMessages[1], /Escribe Sí para confirmar|Responde "sí" para confirmar/);
   assert.equal(categoryCreationMessages[2], "Destino: Casa principal\nOperación confirmada.");
   console.log(
     "PASS WhatsApp category creation presents separate category and financial confirmations",

@@ -288,7 +288,7 @@ function renderUpdatedProposal(
   labels: ProposalPresentationLabels,
 ): string {
   const lines = [
-    "Propuesta actualizada. Revisa la información antes de confirmar:",
+    result.message ?? "Propuesta actualizada. Revisa la información antes de confirmar:",
   ];
   const payload = result.payload;
   if (!payload || typeof payload !== "object")
@@ -349,7 +349,7 @@ function renderUpdatedProposal(
     return 'Propuesta actualizada. Responde "sí" para confirmar o "no" para rechazar.';
   }
 
-  lines.push('Responde "sí" para confirmar o "no" para rechazar.');
+  lines.push("Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar.");
   return lines.join("\n");
 }
 
@@ -384,7 +384,9 @@ async function loadProposalPresentationLabels(
   const uniqueMemberIds = [...new Set(memberIds.filter(Boolean))];
   const [categories, members] = await Promise.all([
     result.type === "PROPOSAL_UPDATED" && categoryId
-      ? getCategoriesTool(context).catch(() => [])
+      ? getCategoriesTool(context, result.operationType === "CREATE_EXPENSE" ? "EXPENSE" : "INCOME")
+          .catch(() => [])
+          .then((rows) => rows.some((category) => category.id === categoryId) ? rows : getCategoriesTool(context).catch(() => []))
       : Promise.resolve([]),
     uniqueMemberIds.length > 0
       ? listHouseholdMembers({ householdId: context.householdId }).catch(
@@ -393,7 +395,7 @@ async function loadProposalPresentationLabels(
       : Promise.resolve([]),
   ]);
   categories.forEach((category) =>
-    labels.categories.set(category.id, category.name),
+    labels.categories.set(category.id, "path" in category && typeof category.path === "string" ? category.path : category.name),
   );
   members.forEach((member) =>
     labels.members.set(member.id, member.displayName),
@@ -448,7 +450,7 @@ function renderCreatedProposal(
     return 'Propuesta creada. Responde "sí" para confirmar o "no" para rechazar.';
   }
 
-  lines.push('Responde "sí" para confirmar o "no" para rechazar.');
+  lines.push("Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar.");
   return lines.join("\n");
 }
 

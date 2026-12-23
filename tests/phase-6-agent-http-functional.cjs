@@ -165,7 +165,7 @@ async function main() {
       source: "WEB",
   personal: false, householdName: "Casa",
     },
-    input: { message: "¿Cuánto gastamos?" },
+    input: { message: "¿Cuánto gastamos?", proposalVersion: null, presentedProposalId: null },
   });
   console.log(
     "PASS valid request delegates to Conversation Service with controlled context",
@@ -175,7 +175,7 @@ async function main() {
   const cancel = await route.POST(jsonRequest(JSON.stringify({ message: "Cancelar" })));
   assert.equal(cancel.status, 200);
   assert.deepEqual(await json(cancel), { data: conversationResult });
-  assert.deepEqual(calls.at(-1).input, { message: "Cancelar" });
+  assert.deepEqual(calls.at(-1).input, { message: "Cancelar", proposalVersion: null, presentedProposalId: null });
   assert.equal(calls.at(-1).context.householdId, context.householdId);
   conversationResult = { type: "CLARIFICATION_REQUIRED", missingFields: ["splits"], message: "**👥 ¿Cómo quieres distribuir el gasto?**\n\n💰 Monto: $ 50.000\n\n**Integrantes del hogar:**\n• Felipe\n• Luis" };
   const split = await route.POST(jsonRequest(JSON.stringify({ message: "Gasté 50.000" })));
@@ -196,6 +196,13 @@ async function main() {
     assert.equal(calls.at(-1).context.householdId, context.householdId);
   }
   console.log("PASS H0.1.3 HTTP preserves confirmation-specific messages and controlled context");
+  const presentedProposalId = "76000000-0000-4000-8000-000000000001";
+  const updated = await route.POST(jsonRequest(JSON.stringify({message:"Sí",proposalVersion:"8",presentedProposalId})));
+  assert.equal(updated.status,200);
+  assert.deepEqual(calls.at(-1).input,{message:"Sí",proposalVersion:"8",presentedProposalId});
+  const malformed = await route.POST(jsonRequest(JSON.stringify({message:"Sí",proposalVersion:8})));
+  assert.equal(malformed.status,400);
+  console.log("PASS H0.1.4 validates and forwards the presented proposal version only as a comparison");
 
   for (const request of [
     jsonRequest("{"),
@@ -234,6 +241,7 @@ async function main() {
   assert.deepEqual(calls[0].context, context);
   assert.deepEqual(calls[0].input, {
     message: "Registra 50000 de supermercado",
+    proposalVersion: null, presentedProposalId: null,
   });
   console.log("PASS client context fields are ignored");
   personalPerspective = true;
@@ -303,7 +311,7 @@ async function main() {
   );
   assert.equal(confirmation.status, 200);
   assert.equal((await json(confirmation)).data.type, "CONFIRMED");
-  assert.deepEqual(calls.at(-1).input, { message: "Sí, confirmar" });
+  assert.deepEqual(calls.at(-1).input, { message: "Sí, confirmar", proposalVersion: null, presentedProposalId: null });
   console.log(
     "PASS textual confirmation is delegated without direct proposal access",
   );

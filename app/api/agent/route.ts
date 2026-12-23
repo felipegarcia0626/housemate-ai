@@ -103,8 +103,13 @@ export async function POST(request: Request): Promise<Response> {
       source: "WEB" as const,
       ...await resolveAgentWebPerspective(authenticated),
     };
+    const input = body as { message: string; proposalVersion?: unknown; presentedProposalId?: unknown };
+    if ((input.proposalVersion != null && (typeof input.proposalVersion !== "string" || !/^[1-9]\d*$/.test(input.proposalVersion))) ||
+        (input.presentedProposalId != null && (typeof input.presentedProposalId !== "string" || !/^[0-9a-f-]{36}$/i.test(input.presentedProposalId)))) return invalidRequest();
     const result = await processAgentMessage(context, {
-      message: (body as { message: string }).message,
+      message: input.message,
+      proposalVersion: typeof input.proposalVersion === "string" ? input.proposalVersion : null,
+      presentedProposalId: typeof input.presentedProposalId === "string" ? input.presentedProposalId : null,
     });
     console.info("[agent]", JSON.stringify({ requestId, stage: "completed", resultType: result.type }));
     const destination = ["PROPOSAL_CREATED", "PROPOSAL_UPDATED", "CONFIRMED"].includes(result.type)

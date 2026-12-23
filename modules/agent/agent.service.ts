@@ -216,11 +216,12 @@ function mapRepositoryError(error: unknown): AgentDomainError {
 export async function prepareWebPendingProposalSnapshot(
   context: AgentContext,
   payload: PendingExpenseProposalPayload | PendingIncomeProposalPayload,
+  validateWhatsApp = false,
 ): Promise<WebProposalConfirmationSnapshot | undefined> {
-  if (context.source !== "WEB") return undefined;
+  if (context.source !== "WEB" && !validateWhatsApp) return undefined;
   if (
     payload.actorMemberId !== context.actorMemberId ||
-    payload.source !== "WEB"
+    payload.source !== context.source
   ) {
     throw new AgentDomainError(
       "HOUSEHOLD_MISMATCH",
@@ -229,29 +230,20 @@ export async function prepareWebPendingProposalSnapshot(
   }
 
   if ("expense" in payload) {
-    validatePersonalExpense(context, payload.expense);
-    return {
-      operationType: "CREATE_EXPENSE",
-      persistence: await prepareExpenseCreation(
-        { householdId: context.householdId },
-        {
-          ...payload.expense,
-          createdBy: context.actorMemberId,
-          source: "WEB",
-        },
-      ),
-    };
+    const { pendingCorrection: _pendingCorrection, ...expense } = payload.expense;
+    validatePersonalExpense(context, expense);
+    const persistence = await prepareExpenseCreation(
+      { householdId: context.householdId },
+      { ...expense, createdBy: context.actorMemberId, source: context.source },
+    );
+    return context.source === "WEB" ? { operationType: "CREATE_EXPENSE", persistence } : undefined;
   }
-  return {
-    operationType: "CREATE_INCOME",
-    persistence: await prepareIncomeCreation(
-      {
-        householdId: context.householdId,
-        memberId: context.actorMemberId,
-      },
-      payload.income,
-    ),
-  };
+  const { pendingCorrection: _pendingCorrection, ...income } = payload.income;
+  const persistence = await prepareIncomeCreation(
+    { householdId: context.householdId, memberId: context.actorMemberId },
+    income,
+  );
+  return context.source === "WEB" ? { operationType: "CREATE_INCOME", persistence } : undefined;
 }
 
 export async function createExpenseProposal(
@@ -367,6 +359,7 @@ async function getOwnedIncomeProposal(
 export async function confirmIncomeProposal(
   context: AgentContext,
   proposalId: string,
+  expectedVersion?: string,
 ): Promise<IncomeConfirmationResult | IncomeRejectionResult> {
   await assertWhatsAppExecutionCurrent(context);
   let proposal: PendingIncomeProposal | null = null;
@@ -382,6 +375,11 @@ export async function confirmIncomeProposal(
     }
   }
 
+  if (proposal?.status === "AWAITING_CONFIRMATION") {
+    if (proposal.payload.income.pendingCorrection || (expectedVersion !== undefined && proposal.version !== expectedVersion)) {
+      throw new AgentDomainError("PROPOSAL_NOT_AVAILABLE", "The proposal is being corrected or has changed.");
+    }
+  }
   let persistenceInput: IncomeCreatePersistenceInput | null = null;
   if (proposal) {
     if (proposal.status === "AWAITING_CONFIRMATION") {
@@ -458,6 +456,7 @@ export async function rejectIncomeProposal(
 export async function confirmAgentProposal(
   context: AgentContext,
   proposalId: string,
+  expectedVersion?: string,
 ): Promise<
   | ExpenseConfirmationResult
   | ExpenseRejectionResult
@@ -477,20 +476,20 @@ export async function confirmAgentProposal(
       throw mapRepositoryError(error);
     });
     if (operation === "CREATE_INCOME") {
-      return confirmIncomeProposal(context, proposalId);
+      return confirmIncomeProposal(context, proposalId, expectedVersion);
     }
     if (operation === "CREATE_EXPENSE") {
-      return confirmExpenseProposal(context, proposalId);
+      return confirmExpenseProposal(context, proposalId, expectedVersion);
     }
     throw new AgentDomainError("PROPOSAL_NOT_AVAILABLE", "Proposal not available.");
   }
 
   try {
-    return await confirmExpenseProposal(context, proposalId);
+    return await confirmExpenseProposal(context, proposalId, expectedVersion);
   } catch (error) {
     if (!(error instanceof AgentDomainError)) throw error;
     if (error.code !== "PROPOSAL_NOT_AVAILABLE") throw error;
-    return confirmIncomeProposal(context, proposalId);
+    return confirmIncomeProposal(context, proposalId, expectedVersion);
   }
 }
 
@@ -640,6 +639,7 @@ export async function getTerminalProposalResult(
 export async function confirmExpenseProposal(
   context: AgentContext,
   proposalId: string,
+  expectedVersion?: string,
 ): Promise<ExpenseConfirmationResult | ExpenseRejectionResult> {
   await assertWhatsAppExecutionCurrent(context);
   let proposal: PendingExpenseProposal | null = null;
@@ -652,6 +652,11 @@ export async function confirmExpenseProposal(
     }
   }
 
+  if (proposal?.status === "AWAITING_CONFIRMATION") {
+    if (proposal.payload.expense.pendingCorrection || (expectedVersion !== undefined && proposal.version !== expectedVersion)) {
+      throw new AgentDomainError("PROPOSAL_NOT_AVAILABLE", "The proposal is being corrected or has changed.");
+    }
+  }
   let persistenceInput: ExpenseCreatePersistenceInput | null = null;
   if (proposal) {
     if (proposal.status === "AWAITING_CONFIRMATION") {

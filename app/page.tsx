@@ -130,6 +130,7 @@ type AgentResult = {
   operationType?: "CREATE_EXPENSE" | "CREATE_INCOME";
   status?: string;
   proposalId?: string;
+  proposalVersion?: string;
   data?: unknown;
   payload?: {
     expense?: {
@@ -2237,7 +2238,7 @@ function HomePageContent() {
     try {
       const result = await api<AgentResult>("/api/agent", {
         method: "POST",
-        body: JSON.stringify({ message: agentMessage }),
+        body: JSON.stringify({ message: agentMessage, proposalVersion: agentResult?.proposalVersion ?? null, presentedProposalId: agentResult?.proposalVersion ? agentResult.proposalId : null }),
       });
       if (generation !== householdGeneration.current) return;
       setAgentResult(result);
@@ -2270,7 +2271,7 @@ function HomePageContent() {
 
   function presentUpdatedProposal(result: AgentResult): string {
     const lines = [
-      "Propuesta actualizada. Revisa la información antes de confirmar:",
+      result.message ?? "Propuesta actualizada. Revisa la información antes de confirmar:",
     ];
     const isExpense = result.operationType === "CREATE_EXPENSE";
     if (
@@ -2296,8 +2297,7 @@ function HomePageContent() {
       if (expense?.description?.trim())
         lines.push(`Descripción: ${expense.description.trim()}`);
       const categoryName = expense?.categoryId
-        ? categories.find((category) => category.id === expense.categoryId)
-            ?.name
+        ? expenseCategories.find((category) => category.id === expense.categoryId)?.path
         : undefined;
       const categoryLine = proposalCategoryLine(
         expense?.categoryId,
@@ -2319,7 +2319,7 @@ function HomePageContent() {
       if (income?.description?.trim())
         lines.push(`Descripción: ${income.description.trim()}`);
       const categoryName = income?.categoryId
-        ? categories.find((category) => category.id === income.categoryId)?.name
+        ? incomeCategoryLabel(income.categoryId)
         : undefined;
       const categoryLine = proposalCategoryLine(
         income?.categoryId,
@@ -2332,7 +2332,7 @@ function HomePageContent() {
       if (memberName) lines.push(`Integrante: ${memberName}`);
     }
 
-    lines.push('Responde "Sí" para confirmar o "No" para rechazar.');
+    lines.push("Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar.");
     return lines.join("\n");
   }
 
@@ -2401,7 +2401,7 @@ function HomePageContent() {
         : undefined;
       if (memberName) lines.push(`👤 Integrante: ${memberName}`);
     }
-    lines.push("Escribe “Sí, confirmar” para continuar o “No” para rechazar.");
+    lines.push("Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar. Ejemplo: Cambiar monto a 10000.");
     return lines.join("\n");
   }
 

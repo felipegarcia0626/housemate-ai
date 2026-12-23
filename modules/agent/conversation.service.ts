@@ -1,3 +1,4 @@
+import { ExpenseDomainError } from "@/modules/expenses/expense.types";
 import { financialToday, financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
 import { createExpenseTool } from "./tools/create-expense.tool";
 import {
@@ -56,10 +57,9 @@ import type {
   AgentMessageResult,
   AgentProposalMessageResult,
   ExpenseProposalInput,
-  ExpenseProposalResult,
-  IncomeProposalResult,
+  PendingProposalCreationResult,
 } from "./agent.types";
-import type { IncomeCreateInput } from "@/modules/incomes/income.types";
+import { IncomeDomainError, type IncomeCreateInput } from "@/modules/incomes/income.types";
 import { AgentDomainError } from "./agent.types";
 import { CategoryDomainError } from "@/modules/categories/category.types";
 import {
@@ -69,11 +69,12 @@ import {
   PendingProposalRepositoryError,
   updatePendingProposalConditionally,
 } from "./pending-proposal.repository";
-import type { PendingProposal } from "./agent.types";
+import type { PendingProposal, PendingCorrection } from "./agent.types";
 import {
   interpretExpenseMessage,
   explainPeriodFinancialSummary,
   type CorrectionInterpretation,
+  type CorrectionChange,
   type ExpenseInterpretation,
   type ExpenseSplitInstruction,
   type PeriodFinancialToolCall,
@@ -178,7 +179,7 @@ function looksLikeCorrection(message: string): boolean {
       normalized,
     );
   return (
-    /^(?:no\s*,|no\s+(?:fueron|eran|fue|era)\b|en realidad\b|corrige\b|corregir\b|cambia\b|cambiar\b|actualiza\b|actualizar\b|quiero\s+(?:corregir|cambiar|actualizar)\b|la categoria (?:correcta|debe)\b|la fecha (?:correcta|debe)\b|el monto (?:correcto|debe)\b|la descripcion (?:correcta|debe)\b)/.test(
+    /^(?:me equivoque\b|elimina(?:r)? (?:la )?descripcion\b|quita(?:r)? (?:la )?descripcion\b|no\s*,|no\s+(?:fueron|eran|fue|era)\b|en realidad\b|corrige\b|corregir\b|cambia\b|cambiar\b|actualiza\b|actualizar\b|quiero\s+(?:corregir|cambiar|actualizar)\b|la categoria (?:correcta|debe)\b|la fecha (?:correcta|debe)\b|el monto (?:correcto|debe)\b|la descripcion (?:correcta|debe)\b)/.test(
       normalized,
     ) || /^(?:fueron|eran|fue|era)\b/.test(normalized) || payerCorrection
   );
@@ -1398,8 +1399,8 @@ function logIncomeDraft(
   });
 }
 
-function normalizeCorrectionDate(value: string): string | null {
-  const date = normalizeDraftDate(value);
+function normalizeCorrectionDate(value: string, now: Date): string | null {
+  const date = normalizeDraftDate(value, now);
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const parsed = new Date(`${date}T00:00:00Z`);
   return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date
@@ -1464,6 +1465,7 @@ async function resolveCorrectionPayer(
   value: string,
 ): Promise<string | null> {
   const normalized = normalizeMemberName(value);
+  if (/^(yo|mi|para mi)$/.test(normalized)) return context.actorMemberId;
   if (!normalized) return null;
   let members;
   try {
@@ -1480,121 +1482,55 @@ async function resolveCorrectionPayer(
   return matches.length === 1 ? matches[0].id : null;
 }
 
-async function applyPendingProposalCorrection(
+function correctionState(proposal: PendingProposal): PendingCorrection | undefined {
+  return proposal.operationType === "CREATE_EXPENSE"
+    ? proposal.payload.expense.pendingCorrection
+    : proposal.payload.income.pendingCorrection;
+}
+
+function explicitCorrection(message: string): CorrectionInterpretation | null {
+  const normalized = normalizeOperationMessage(message);
+  if (/^(?:elimina(?:r)?|quita(?:r)?) (?:la )?descripcion$/.test(normalized)) {
+    return { kind: "CORRECTION", field: "description", value: "" };
+  }
+  const literal = message.match(/^(?:cambiar|cambia|corrige|corregir)\s+(?:la\s+)?descripci[oó]n\s*(?:a\s*:?|:)\s*["“](.*)["”]$/i);
+  if (literal) return { kind: "CORRECTION", field: "description", value: literal[1] };
+  const description = message.match(/^(?:cambiar|cambia|corrige|corregir)\s+(?:la\s+)?descripci[oó]n\s*(?:a\s*)?:\s*(.+)$/i);
+  if (description) return { kind: "CORRECTION", field: "description", value: description[1] };
+  return null;
+}
+
+async function unresolvedCorrection(context: AgentContext, proposal: PendingProposal): Promise<AgentMessageResult> {
+  const pending: PendingCorrection = {
+    changes: correctionState(proposal)?.changes ?? [],
+    field: correctionState(proposal)?.field ?? "description",
+    prompt: "Indica el dato y el nuevo valor que quieres modificar, o cancela la propuesta.",
+    awaitingField: true,
+  };
+  const payload = proposal.operationType === "CREATE_EXPENSE"
+    ? { ...proposal.payload, expense: { ...proposal.payload.expense, pendingCorrection: pending } }
+    : { ...proposal.payload, income: { ...proposal.payload.income, pendingCorrection: pending } };
+  return persistProposalCorrection(context, proposal, payload, pending);
+}
+
+function correctionChanges(correction: CorrectionInterpretation): CorrectionChange[] {
+  return "changes" in correction ? correction.changes : [{ field: correction.field, value: correction.value }];
+}
+
+async function persistProposalCorrection(
   context: AgentContext,
   proposal: PendingProposal,
-  correction: CorrectionInterpretation,
+  payload: PendingProposal["payload"],
+  pending?: PendingCorrection,
+  options?: Category[],
+  successMessage = "✏️ Propuesta actualizada correctamente.",
 ): Promise<AgentMessageResult> {
-  const value = correction.value.trim();
-  if (!value) {
-    return correctionClarification("Indica un valor para corregir.");
-  }
-
-  let payload: PendingProposal["payload"];
-  if (proposal.operationType === "CREATE_EXPENSE") {
-    const original = proposal.payload;
-    const expense = { ...original.expense };
-    if (correction.field === "amount") {
-      const amount = toAmount(value);
-      if (amount === null) {
-        return correctionClarification("El monto indicado no es válido.");
-      }
-      expense.totalAmount = amount;
-    } else if (correction.field === "date") {
-      const date = normalizeCorrectionDate(value);
-      if (!date) {
-        return correctionClarification("La fecha indicada no es válida.");
-      }
-      expense.expenseDate = date;
-    } else if (correction.field === "description") {
-      expense.description = value;
-    } else if (correction.field === "category") {
-      const selection = await resolveCorrectionCategory(
-        context,
-        value,
-        "EXPENSE",
-      );
-      if (!selection.category) {
-        if (selection.macroId) {
-          return categoryClarification(
-            context,
-            "Selecciona una categoría específica dentro de esa macro.",
-            "EXPENSE",
-            selection.macroId,
-            selection.categories,
-          );
-        }
-        return correctionClarification(
-          "No encontré una categoría única para esa corrección.",
-        );
-      }
-      expense.categoryId = selection.category.id;
-    } else if (correction.field === "payer") {
-      const payerId = await resolveCorrectionPayer(context, value);
-      if (!payerId) {
-        return correctionClarification(
-          "No encontré un integrante único para esa corrección.",
-        );
-      }
-      if (context.personal && payerId !== context.actorMemberId) {
-        return correctionClarification("En Mis finanzas el pagador debe ser el titular del hogar individual.");
-      }
-      expense.paidByMemberId = payerId;
-    } else {
-      return correctionClarification("No puedo corregir ese campo.");
-    }
-    payload = { ...original, expense };
-  } else {
-    const original = proposal.payload;
-    const income = { ...original.income };
-    if (correction.field === "amount") {
-      const amount = toAmount(value);
-      if (amount === null) {
-        return correctionClarification("El monto indicado no es válido.");
-      }
-      income.amount = amount;
-    } else if (correction.field === "date") {
-      const date = normalizeCorrectionDate(value);
-      if (!date) {
-        return correctionClarification("La fecha indicada no es válida.");
-      }
-      income.incomeDate = date;
-    } else if (correction.field === "description") {
-      income.description = value;
-    } else if (correction.field === "category") {
-      const selection = await resolveCorrectionCategory(
-        context,
-        value,
-        "INCOME",
-      );
-      if (!selection.category) {
-        if (selection.macroId) {
-          return categoryClarification(
-            context,
-            "Selecciona una categoría específica dentro de esa macro.",
-            "INCOME",
-            selection.macroId,
-            selection.categories,
-          );
-        }
-        return correctionClarification(
-          "No encontré una categoría única para esa corrección.",
-        );
-      }
-      income.categoryId = selection.category.id;
-    } else {
-      return correctionClarification(
-        "Ese campo no aplica a la corrección de un ingreso.",
-      );
-    }
-    payload = { ...original, income };
-  }
-
   let updated: PendingProposal | null;
   try {
     const webConfirmationSnapshot = await prepareWebPendingProposalSnapshot(
       context,
       payload,
+      true,
     );
     updated = await updatePendingProposalConditionally({
       id: proposal.id,
@@ -1651,8 +1587,11 @@ async function applyPendingProposalCorrection(
       "La propuesta ya no está disponible para corregir.",
     );
   }
+  if (pending) return clarification([pending.field], pending.prompt, options);
   return {
     type: "PROPOSAL_UPDATED",
+    proposalVersion: updated.version,
+    message: successMessage,
     proposalId: updated.id,
     operationType: updated.operationType,
     status: updated.status,
@@ -1660,6 +1599,130 @@ async function applyPendingProposalCorrection(
   };
 }
 
+async function applyPendingProposalCorrection(
+  context: AgentContext,
+  proposal: PendingProposal,
+  correction: CorrectionInterpretation,
+  now: Date,
+): Promise<AgentMessageResult> {
+  const changes = new Map<CorrectionChange["field"], CorrectionChange>();
+  for (const change of [...(correctionState(proposal)?.changes ?? []), ...correctionChanges(correction)]) {
+    const date = change.field === "date" ? normalizeCorrectionDate(change.value, now) : null;
+    changes.set(change.field, { ...change, ...(date ? { value: date } : {}) });
+  }
+  const requested = [...changes.values()];
+  const expense = proposal.operationType === "CREATE_EXPENSE" ? { ...proposal.payload.expense } : null;
+  const income = proposal.operationType === "CREATE_INCOME" ? { ...proposal.payload.income } : null;
+  if (expense) delete expense.pendingCorrection;
+  if (income) delete income.pendingCorrection;
+
+  async function incomplete(change: CorrectionChange, prompt: string, macroId?: string, categories?: HierarchicalCategory[]) {
+    const pending: PendingCorrection = { changes: requested, field: change.field, prompt, ...(macroId ? { macroId } : {}) };
+    const payload = proposal.operationType === "CREATE_EXPENSE"
+      ? { ...proposal.payload, expense: { ...proposal.payload.expense, pendingCorrection: pending } }
+      : { ...proposal.payload, income: { ...proposal.payload.income, pendingCorrection: pending } };
+    const result = await persistProposalCorrection(context, proposal, payload, pending);
+    if (result.type !== "CLARIFICATION_REQUIRED" || result.message !== prompt || !macroId) return result;
+    return categoryClarification(context, prompt, expense ? "EXPENSE" : "INCOME", macroId, categories);
+  }
+
+  for (const change of requested) {
+    const value = change.value.trim();
+    switch (change.field) {
+      case "household":
+      case "operation":
+        return incomplete(change, "El hogar de destino y el tipo de movimiento son fijos. Cancela esta propuesta y crea otra.");
+      case "amount": {
+        const amount = toAmount(value);
+        if (amount === null) return incomplete(change, "El monto indicado no es válido. Indica un monto positivo.");
+        if (expense) expense.totalAmount = amount;
+        if (income) income.amount = amount;
+        break;
+      }
+      case "description":
+        if (income && !value) return incomplete(change, "El ingreso requiere una descripción. Indica la descripción.");
+        if (expense) expense.description = value || null;
+        if (income) income.description = value;
+        break;
+      case "date": {
+        const date = normalizeCorrectionDate(value, now);
+        if (!date) return incomplete(change, "La fecha indicada no es válida. Indica una fecha válida.");
+        if (expense) expense.expenseDate = date;
+        if (income) income.incomeDate = date;
+        break;
+      }
+      case "category": {
+        const selection = await resolveCorrectionCategory(context, value, expense ? "EXPENSE" : "INCOME");
+        if (!selection.category) {
+          return incomplete(change, selection.macroId ? "Selecciona una categoría específica dentro de esa macro." : "No encontré una categoría única para esa corrección. Indica la categoría.", selection.macroId ?? undefined, selection.categories);
+        }
+        if (expense) expense.categoryId = selection.category.id;
+        if (income) income.categoryId = selection.category.id;
+        break;
+      }
+      case "payer": {
+        if (!expense) return incomplete(change, "Ese campo no aplica a la corrección de un ingreso. Cancela la propuesta si deseas cambiar el tipo.");
+        const payer = await resolveCorrectionPayer(context, value);
+        if (!payer || (context.personal && payer !== context.actorMemberId)) return incomplete(change, "Indica un pagador elegible del hogar de destino.");
+        expense.paidByMemberId = payer;
+        break;
+      }
+      case "distribution": {
+        if (!expense) return incomplete(change, "Los ingresos no admiten distribución. Cancela la propuesta si deseas cambiar el tipo.");
+        const split = await parseSplitReply(context, value);
+        if (!split || split.error) return incomplete(change, split?.error ?? "Indica los integrantes y porcentajes del reparto. Los montos fijos no están soportados.");
+        expense.splits = split.splits;
+        break;
+      }
+      default: return incomplete(change, "Indica qué dato quieres modificar o cancela la propuesta.");
+    }
+  }
+  const payload = proposal.operationType === "CREATE_EXPENSE"
+    ? { ...proposal.payload, expense: expense! }
+    : { ...proposal.payload, income: income! };
+  try {
+    const labels: Partial<Record<CorrectionChange["field"], string>> = { amount: "Monto actualizado correctamente.", description: "Descripción actualizada correctamente.", date: "Fecha actualizada correctamente.", category: "Categoría actualizada correctamente.", payer: "Pagador actualizado correctamente.", distribution: "Distribución actualizada correctamente." };
+    const label = requested.length === 1 ? labels[requested[0].field] : undefined;
+    return await persistProposalCorrection(context, proposal, payload, undefined, undefined, label ? "✏️ " + label : undefined);
+  } catch (error) {
+    if (error instanceof ExpenseDomainError || error instanceof IncomeDomainError) {
+      return incomplete(requested.at(-1)!, "Los cambios no son compatibles con las reglas financieras. Revisa el dato o cancela la propuesta.");
+    }
+    throw error;
+  }
+}
+
+async function continueProposalCorrection(context: AgentContext, proposal: PendingProposal, message: string, now: Date): Promise<AgentMessageResult> {
+  const pending = correctionState(proposal)!;
+  if (isConfirmation(message) || pending.awaitingField) {
+    if (pending.macroId) return categoryClarification(context, pending.prompt, proposal.operationType === "CREATE_EXPENSE" ? "EXPENSE" : "INCOME", pending.macroId);
+    return clarification([pending.field], pending.prompt);
+  }
+  if (pending.field === "household" || pending.field === "operation") return clarification([pending.field], pending.prompt);
+  if (looksLikeMovementRequest(message)) return clarification([pending.field], "Hay una corrección pendiente. Completa el dato solicitado o cancela la propuesta.");
+  let value = message;
+  if (pending.macroId) {
+    const movementType = proposal.operationType === "CREATE_EXPENSE" ? "EXPENSE" : "INCOME";
+    const categories = await getCategoriesTool(context, movementType);
+    const micros = categories.filter((category) => category.macroId === pending.macroId);
+    if (normalizeOperationMessage(message) === "ninguna") {
+      const next: PendingCorrection = { ...pending, macroId: undefined, prompt: "Selecciona otra categoría principal." };
+      const payload = proposal.operationType === "CREATE_EXPENSE"
+        ? { ...proposal.payload, expense: { ...proposal.payload.expense, pendingCorrection: next } }
+        : { ...proposal.payload, income: { ...proposal.payload.income, pendingCorrection: next } };
+      const saved = await persistProposalCorrection(context, proposal, payload, next);
+      if (saved.type !== "CLARIFICATION_REQUIRED" || saved.message !== next.prompt) return saved;
+      return categoryClarification(context, next.prompt, movementType);
+    }
+    const normalized = normalizeCategoryName(message);
+    const matches = /^\d+$/.test(message.trim())
+      ? [micros[Number(message.trim()) - 1]].filter(Boolean)
+      : micros.filter((category) => normalizeCategoryName(category.path) === normalized || normalizeCategoryName(category.name) === normalized);
+    if (matches.length !== 1) return categoryClarification(context, pending.prompt, movementType, pending.macroId, categories);
+    value = matches[0].path;
+  }
+  return applyPendingProposalCorrection(context, proposal, { kind: "CORRECTION", field: pending.field, value }, now);
+}
 interface ProposalInputResult {
   input: ExpenseProposalInput;
   missingFields: string[];
@@ -2026,13 +2089,14 @@ async function toProposalInput(
 }
 
 function createdExpenseResult(
-  result: ExpenseProposalResult,
+  result: PendingProposalCreationResult,
   input: ExpenseProposalInput,
   category: HierarchicalCategory | null,
 ): AgentProposalMessageResult {
   return {
     type: "PROPOSAL_CREATED",
     proposalId: result.proposalId,
+    proposalVersion: result.version,
     status: result.status,
     operationType: "CREATE_EXPENSE",
     payload: {
@@ -2051,13 +2115,14 @@ function createdExpenseResult(
 }
 
 function createdIncomeResult(
-  result: IncomeProposalResult,
+  result: PendingProposalCreationResult,
   input: IncomeCreateInput,
   category: HierarchicalCategory | null,
 ): AgentProposalMessageResult {
   return {
     type: "PROPOSAL_CREATED",
     proposalId: result.proposalId,
+    proposalVersion: result.version,
     status: result.status,
     operationType: "CREATE_INCOME",
     payload: {
@@ -2680,6 +2745,11 @@ export async function processAgentMessage(
     }
   }
 
+  const correctionProposal = await getPendingProposalForMessage();
+  if (correctionProposal && correctionState(correctionProposal) && !isRejection(message) && !looksLikeCorrection(message)) {
+    return continueProposalCorrection(context, correctionProposal, message, now);
+  }
+
   if (isConfirmation(message)) {
     if (activeDraft?.status === "AWAITING_CATEGORY" && activeDraft.payload.suggestedCategoryId) {
       const categoryDraft = activeDraft as AgentCategoryDraft;
@@ -2713,7 +2783,13 @@ export async function processAgentMessage(
             ? latestTerminalProposal
             : null;
       }
-      const result = await confirmAgentProposal(context, proposalId);
+      if (contextualProposal?.id === proposalId) {
+        if (correctionState(contextualProposal)) return continueProposalCorrection(context, contextualProposal, message, now);
+        if (context.source === "WEB" && ((input.proposalVersion !== undefined && input.proposalVersion !== contextualProposal.version && (input.proposalVersion !== null || contextualProposal.version !== "1")) || (input.presentedProposalId != null && input.presentedProposalId !== contextualProposal.id))) {
+          return { type: "PROPOSAL_UPDATED", proposalId, proposalVersion: contextualProposal.version, operationType: contextualProposal.operationType, status: "AWAITING_CONFIRMATION", payload: contextualProposal.payload, message: "La propuesta cambió. Revisa esta versión antes de confirmar." };
+        }
+      }
+      const result = await confirmAgentProposal(context, proposalId, contextualProposal?.id === proposalId ? contextualProposal.version : undefined);
       if (activeDraft && proposalOwnsDraft(proposalForCleanup, activeDraft)) {
         const cleanupResult = await deleteDraftIfCurrent(context, activeDraft);
         if (cleanupResult === "DELETED") activeDraft = null;
@@ -2852,22 +2928,26 @@ export async function processAgentMessage(
     const activePendingProposal = await getPendingProposalForMessage();
     if (activePendingProposal) {
       try {
-        interpretation = await interpreter(message, context.personal === true);
+        interpretation = explicitCorrection(message) ?? await interpreter(message, context.personal === true);
       } catch (error) {
         if (error instanceof AgentDomainError) throw error;
-        return {
-          type: "ERROR",
-          code: "INTERPRETATION_ERROR",
-          message: "No pude interpretar el mensaje.",
-        };
+        return unresolvedCorrection(context, activePendingProposal);
       }
       if (interpretation.kind === "CORRECTION") {
-        return applyPendingProposalCorrection(
-          context,
-          activePendingProposal,
-          interpretation,
+        const removal = /(?:^|\s+y\s+|,\s*)(?:elimina(?:r)?|quita(?:r)?) (?:la )?descripcion(?:$|\s+y\s+|,)/.test(normalizeOperationMessage(message));
+        if (correctionChanges(interpretation).some((change) => change.field === "description" && !change.value.trim()) && !removal) {
+          return unresolvedCorrection(context, activePendingProposal);
+        }
+        const dateEvidence = resolveMovementDate(message, now);
+        const changes = correctionChanges(interpretation).map((change) =>
+          change.field === "date" && dateEvidence.dateProvided ? { ...change, value: dateEvidence.date ?? "" } : change,
         );
+        return applyPendingProposalCorrection(context, activePendingProposal, { kind: "CORRECTION", changes }, now);
       }
+      return unresolvedCorrection(context, activePendingProposal);
+    }
+    if (!activeDraft && await getTerminalProposalForMessage()) {
+      return correctionClarification("No hay una propuesta activa para corregir. Si la operación anterior fue registrada, edítala desde la gestión financiera.");
     }
   }
 
@@ -3399,10 +3479,11 @@ export async function processAgentMessage(
         context,
         activePendingProposal,
         interpretation,
+          now,
       );
     }
     return correctionClarification(
-      "No hay una propuesta activa para corregir.",
+      "No hay una propuesta activa para corregir. Si ya registraste el movimiento, edítalo desde la gestión financiera.",
     );
   }
 

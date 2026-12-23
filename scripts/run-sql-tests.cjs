@@ -808,6 +808,7 @@ async function runSqlSuite(
       ["0073", "financial-ux-parity.sql"],
       ["0074", "personal-finance-scalability.sql"],
       ["0075", "personal-finance-agent.sql"],
+      ["0076", "pending-proposal-correction.sql"],
     ]);
     for (const migrationPath of migrationPaths) {
       if (verifiedWhatsAppCheckpoint && path.basename(migrationPath) === verifiedWhatsAppMigration) {

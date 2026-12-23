@@ -121,8 +121,16 @@ const cases = [
     (value) => value.kind === "AMBIGUOUS_MOVEMENT",
   ],
 ];
+const editOnly = process.argv.includes("--h014");
+const editCases = [
+  ["multiple-fields", "Cambiar monto a 20000 y descripción a Almuerzo.", false, v => v.kind === "CORRECTION" && v.changes?.some(c => c.field === "amount" && c.value.replace(/\D/g, "") === "20000") && v.changes?.some(c => c.field === "description" && c.value.toLowerCase().includes("almuerzo"))],
+  ["natural-amount", "Me equivoqué, eran 20.000.", false, v => v.kind === "CORRECTION" && v.changes?.some(c => c.field === "amount" && c.value.replace(/\D/g, "") === "20000")],
+  ["distribution", "Cambiar distribución a 50/50.", false, v => v.kind === "CORRECTION" && v.changes?.some(c => c.field === "distribution" && c.value.includes("50/50"))],
+  ["date", "Cambiar fecha a ayer.", true, v => v.kind === "CORRECTION" && v.changes?.some(c => c.field === "date" && c.value.toLowerCase() === "ayer")],
+  ["remove-description", "Elimina la descripción.", true, v => v.kind === "CORRECTION" && v.changes?.some(c => c.field === "description" && c.value === "")],
+];
 const conceptOnly = process.argv.includes("--h011-concept");
-const captureOnly = process.argv.includes("--h011") || conceptOnly;
+const captureOnly = process.argv.includes("--h011") || conceptOnly || editOnly;
 const captureCases = [
   ["ambiguous-payment", "Quiero registrar un gasto de 50.000 en alimentación, pagado 50/50", false, value => value.kind === "CREATE_EXPENSE" && value.splitRequested === true && value.totalAmount?.replace(/[^0-9]/g, "") === "50000"],
   ["equal-ratio", "Quiero registrar un gasto de 50.000 en alimentación, reparto 50/50", false, value => value.kind === "CREATE_EXPENSE" && value.splitRequested === true && value.totalAmount?.replace(/[^0-9]/g, "") === "50000"],
@@ -135,7 +143,7 @@ const captureCases = [
   let failures = 0;
   for (const useBaseline of captureOnly ? [false] : [false, true]) {
     baseline = useBaseline;
-    for (const [label, message, personal, check] of conceptOnly ? captureCases.filter(([label]) => label === "income-explicit-concept") : captureOnly ? captureCases : cases) {
+    for (const [label, message, personal, check] of editOnly ? editCases : conceptOnly ? captureCases.filter(([label]) => label === "income-explicit-concept") : captureOnly ? captureCases : cases) {
       try {
         const result = await adapter.interpretExpenseMessage(message, personal);
         const pass = Boolean(check(result));
