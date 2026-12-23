@@ -1155,6 +1155,17 @@ async function runHarness() {
           income: {},
         };
       }
+      if (agentMode === "h012-cancel-idle") {
+        assert.equal(input.message, "Cancelar");
+        return { type: "CLARIFICATION_REQUIRED", missingFields: [], message: "No tienes ninguna operación pendiente por cancelar." };
+      }
+      if (agentMode === "h012-split-format") {
+        return {
+          type: "CLARIFICATION_REQUIRED",
+          missingFields: ["splits"],
+          message: "*👥 ¿Cómo quieres distribuir el gasto?*\n\n💰 Monto: $ 50.000\n\n*Integrantes del hogar:*\n• Felipe\n• Luis\n\n*Puedes responder:*\n• 50/50",
+        };
+      }
       if (agentMode === "operation-cancel") {
         if (operationStep === 0) {
           assert.equal(input.message, "Registra 50000 en Éxito");
@@ -2213,6 +2224,21 @@ async function runHarness() {
     assert.equal(response.status, 200);
   }
   console.log("PASS WhatsApp operation cancellation preserves safe flow");
+
+  const activeHouseholdBeforeCancel = whatsappUserContext.selected_household_id;
+  agentMode = "h012-cancel-idle";
+  for (const eventId of ["event-h012-idle-cancel", "event-h012-idle-cancel-repeat"]) {
+    const response = await route.POST(signedRequest(rawBody(incomingPayload(eventId, "Cancelar"))));
+    assert.equal(response.status, 200);
+    assert.equal(JSON.parse(sentMessages.at(-1).init.body).text.body, "No tienes ninguna operación pendiente por cancelar.");
+    assert.equal(whatsappUserContext.selected_household_id, activeHouseholdBeforeCancel);
+  }
+  agentMode = "h012-split-format";
+  const splitFormatResponse = await route.POST(signedRequest(rawBody(incomingPayload("event-h012-split-format", "Gasté 50.000"))));
+  assert.equal(splitFormatResponse.status, 200);
+  assert.equal(JSON.parse(sentMessages.at(-1).init.body).text.body, "*👥 ¿Cómo quieres distribuir el gasto?*\n\n💰 Monto: $ 50.000\n\n*Integrantes del hogar:*\n• Felipe\n• Luis\n\n*Puedes responder:*\n• 50/50");
+  assert.equal(whatsappUserContext.selected_household_id, activeHouseholdBeforeCancel);
+  console.log("PASS H0.1.2 WhatsApp preserves cancellation response, selection and native bold formatting");
 
   agentMode = "category-create";
   operationStep = 0;

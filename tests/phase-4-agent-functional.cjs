@@ -1587,7 +1587,7 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
-  if (process.argv.includes("--h011")) {
+  if (process.argv.includes("--h011") || process.argv.includes("--h012")) {
     const clock = new Date("2026-12-22T01:46:00Z");
     const later = new Date("2026-12-22T06:00:00Z");
     includeMarketCategory = true;
@@ -1599,10 +1599,39 @@ async function main() {
       };
       const ask = (ctx, message, interpretation = expense, now = clock) => conversation.processAgentMessage(ctx, { message }, async () => ({ ...interpretation }), now);
       const before = createdExpenses.length;
+      const idle = context("cancel-idle");
+      const callsBeforeCancellation = interpreterCalls;
+      const proposalCount = proposals.length;
+      const draftCount = categoryDrafts.length;
+      for (const command of ["Cancelar", "Cancela.", "cancelo", "cancelar operación"]) {
+        const result = await conversation.processAgentMessage(idle, { message: command });
+        assert.equal(result.message, "No tienes ninguna operación pendiente por cancelar.");
+        assert.deepEqual(result.missingFields, []);
+      }
+      assert.equal(interpreterCalls, callsBeforeCancellation);
+      assert.equal(proposals.length, proposalCount);
+      assert.equal(categoryDrafts.length, draftCount);
+      assert.equal(createdExpenses.length, before);
+      const descriptionContext = context("cancel-in-description");
+      let descriptionInterpretations = 0;
+      const description = await conversation.processAgentMessage(descriptionContext, { message: "registra el pago por cancelar una suscripción" }, async () => {
+        descriptionInterpretations++;
+        return { ...expense, description: "Pago por cancelar una suscripción" };
+      }, clock);
+      assert.equal(descriptionInterpretations, 1);
+      assert.deepEqual(description.missingFields, ["splits"]);
+      await conversation.processAgentMessage(descriptionContext, { message: "Cancelar" });
+      assert.equal((await conversation.processAgentMessage(descriptionContext, { message: "Cancelar" })).message, "No tienes ninguna operación pendiente por cancelar.");
+      assert.equal(categoryDrafts.some((row) => row.conversation_key === descriptionContext.conversationKey), false);
       const shared = context("shared");
       const initial = await ask(shared, "Quiero registrar un gasto de 50.000 en alimentación");
       assert.deepEqual(initial.missingFields, ["splits"]);
-      assert.match(initial.message, /Integrantes activos: Felipe, Alejandra/);
+      const marker = source === "WHATSAPP" ? "*" : "**";
+      assert.ok(initial.message.includes(marker + "👥 ¿Cómo quieres distribuir el gasto?" + marker));
+      assert.ok(initial.message.includes(marker + "Integrantes del hogar:" + marker));
+      assert.match(initial.message, /Monto: \$ 50\.000/);
+      assert.match(initial.message, /• Felipe\n• Alejandra/);
+      assert.match(initial.message, /• 50\/50\n• Felipe 70%, Alejandra 30%\n• 100% Felipe\n• 100% Alejandra/);
       const storedDraft = categoryDrafts.find((row) => row.conversation_key === shared.conversationKey);
       assert.equal(storedDraft.payload.date, "2026-12-21");
       assert.equal(storedDraft.payload.categoryName, "Alimentación");
@@ -1610,6 +1639,9 @@ async function main() {
       assert.deepEqual(afterSplit.missingFields, ["categoryId"]);
       assert.match(afterSplit.message, /Reconocí la categoría principal Alimentación/);
       assert.doesNotMatch(afterSplit.message, /No tengo esa categoría disponible/);
+      assert.ok(afterSplit.message.includes(marker + "Distribución seleccionada:" + marker));
+      assert.match(afterSplit.message, /• Felipe: 50.00% — \$ 25\.000\n• Alejandra: 50.00% — \$ 25\.000/);
+      assert.match(afterSplit.message, /📂 Reconocí la categoría principal Alimentación/);
       const proposal = await ask(shared, "1", expense, later);
       assert.equal(proposal.type, "PROPOSAL_CREATED");
       assert.equal(proposal.payload.expense.expenseDate, "2026-12-21");
@@ -1633,7 +1665,9 @@ async function main() {
       assert.equal(namedProposal.type, "PROPOSAL_CREATED", JSON.stringify(namedProposal));
       assert.equal(namedProposal.payload.expense.paidByMemberId, memberB);
       assert.deepEqual(namedProposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 100 }]);
-      await ask(named, "cancelar");
+      assert.equal((await ask(named, "cancelar")).type, "REJECTED");
+      assert.equal((await ask(named, "cancelar")).message, "No tienes ninguna operación pendiente por cancelar.");
+      assert.equal(proposals.find((row) => row.id === namedProposal.proposalId).status, "REJECTED");
       const ratio = await ask(context("ratio"), "Gasté 50.000 en Supermercado ayer, reparto 50/50");
       assert.equal(ratio.type, "PROPOSAL_CREATED", JSON.stringify(ratio));
       assert.equal(ratio.payload.expense.expenseDate, "2026-12-20");
@@ -1644,6 +1678,10 @@ async function main() {
       assert.deepEqual(explicitAsymmetric.payload.expense.splits, [{ householdMemberId: memberA, percentage: 70 }, { householdMemberId: memberB, percentage: 30 }]);
       normalizedMemberNames = true;
       const three = await ask(context("three-members"), "Gasté 50.000 en Supermercado, reparto 50/50");
+      const threePrompt = await ask(context("three-members-new"), "Quiero registrar un gasto de 72.345 en alimentación", { ...expense, totalAmount: "72345" });
+      assert.match(threePrompt.message, /Monto: \$ 72\.345/);
+      assert.match(threePrompt.message, /• Ángela Gómez/);
+      assert.doesNotMatch(threePrompt.message, /50\/50|70%|30%/);
       assert.deepEqual(three.missingFields, ["splits"]);
       normalizedMemberNames = false;
       h011SingleMember = true;
@@ -1672,6 +1710,13 @@ async function main() {
       assert.equal(recoveredCategoryProposal.type, "PROPOSAL_CREATED");
       assert.equal(recoveredCategoryProposal.payload.expense.totalAmount, 50000);
       await ask(pendingCategoryContext, "cancelar");
+      const cancelCategory = { ...context("cancel-category-creation"), personal: true, householdName: "Mis finanzas" };
+      await ask(cancelCategory, expenseRequest);
+      const categoryToCancel = categoryDrafts.find((row) => row.conversation_key === cancelCategory.conversationKey);
+      categoryToCancel.payload.pendingCategoryCreation = { name: "Otra comida", movementType: "EXPENSE", parentMacroId: "category-food-macro" };
+      assert.equal((await conversation.processAgentMessage(cancelCategory, { message: "Cancelar" })).type, "REJECTED");
+      assert.equal(categoryDrafts.some((row) => row.conversation_key === cancelCategory.conversationKey), false);
+      assert.equal(createdAgentCategories.length, categoriesBefore);
       const incompatibleIndividual = { ...context("individual-incompatible"), personal: true, householdName: "Mis finanzas" };
       const incompatible = await ask(incompatibleIndividual, "Gasté 50.000 en Supermercado, a medias");
       assert.deepEqual(incompatible.missingFields, ["splits"]);
@@ -1699,7 +1744,7 @@ async function main() {
       await ask(salaryContext, "cancelar");
       const { proposalDistributionLines } = load(path.join(root, "modules/agent/agent-presentation.ts"));
       assert.deepEqual(proposalDistributionLines(50000, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }], (id) => id === memberA ? "Felipe" : "Alejandra"), ["Reparto: distribución económica", "- Felipe: 50.00% · $ 25.000", "- Alejandra: 50.00% · $ 25.000"]);
-      console.log(`PASS H0.1.1 ${source}: capture, clock, distribution, category, payer and confirmation`);
+      console.log(`PASS H0.1.1/H0.1.2 ${source}: capture, clock, cancellation, distribution format, category, payer and confirmation`);
     }
     return;
   }

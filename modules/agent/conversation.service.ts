@@ -49,7 +49,7 @@ import type {
   HierarchicalCategory,
 } from "@/modules/categories/category.types";
 import { normalizeCategoryName } from "@/modules/categories/category.types";
-import { formatCopMoney } from "./agent-presentation";
+import { formatCopMoney, proposalDistributionLines } from "./agent-presentation";
 import type {
   AgentContext,
   AgentMessageInput,
@@ -142,8 +142,18 @@ function isConfirmation(message: string): boolean {
   ]).has(normalized);
 }
 
+function isCancellation(message: string): boolean {
+  return new Set([
+    "cancelar", "cancela", "cancelo",
+    "cancelar operacion", "cancelar la operacion",
+    "cancelar propuesta", "cancelar la propuesta",
+    "cancelar seleccion", "cancelar la seleccion",
+  ]).has(normalizeOperationMessage(message));
+}
+
 function isRejection(message: string): boolean {
   const normalized = normalizeOperationMessage(message);
+  if (isCancellation(message)) return true;
   const explicitRejection = new Set([
     "no",
     "no, gracias",
@@ -151,12 +161,10 @@ function isRejection(message: string): boolean {
     "no, no la crees",
     "rechazo",
     "rechazar",
-    "cancelar",
-    "cancelo",
   ]);
   if (explicitRejection.has(normalized)) return true;
   if (looksLikeCorrection(message)) return false;
-  return /^(?:no|rechazo|rechazar|cancelar|cancelo)(?:\s|,|$)/.test(normalized);
+  return /^(?:no|rechazo|rechazar)(?:\s|,|$)/.test(normalized);
 }
 
 function isCategorySuggestionDeclined(message: string): boolean {
@@ -1150,7 +1158,7 @@ async function completeCategoryDraft(
       };
       let splitError: string | undefined;
       if (!nextPayload.expense.splits?.length) {
-        const split = await resolveExpenseSplits(context, null, nextPayload.expense.splitRequested);
+        const split = await resolveExpenseSplits(context, null, nextPayload.expense.splitRequested, nextPayload.expense.totalAmount);
         nextPayload.expense.splits = split.splits;
         splitError = split.error;
         if (split.error) nextPayload.expense.splitRequested = true;
@@ -1185,7 +1193,7 @@ async function completeCategoryDraft(
             draft.updatedAt,
           );
         }
-        return clarification(["splits"], splitError ?? "¿Cómo quieres repartir el gasto?");
+        return splitReplyClarification(context, splitError ?? "Indica cómo repartir el gasto.", expenseInput.totalAmount);
       }
       let result: Awaited<ReturnType<typeof createExpenseTool>>;
       try {
@@ -1647,6 +1655,7 @@ async function resolveExpenseSplits(
   context: AgentContext,
   instructions: ExpenseSplitInstruction[] | null,
   splitRequested = false,
+  totalAmount?: number,
 ): Promise<{ splits: ExpenseProposalInput["splits"]; error?: string }> {
   let members;
   try {
@@ -1657,9 +1666,7 @@ async function resolveExpenseSplits(
   if (!members.some((member) => member.id === context.actorMemberId)) return { splits: [], error: "Tu membresía ya no está activa." };
   if (!instructions) {
     if (!splitRequested && members.length === 1) return { splits: [{ householdMemberId: context.actorMemberId, percentage: 100 }] };
-    const names = members.map((member) => member.displayName).join(", ");
-    const example = members.length === 2 ? ' Puedes responder "50/50" o indicar el porcentaje de cada integrante.' : "";
-    return { splits: [], error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : `¿Cómo quieres repartir el gasto? Integrantes activos: ${names}. Indica quién participa y los porcentajes.${example}` };
+    return { splits: [], error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : splitPrompt(context, members.map((member) => member.displayName), totalAmount) };
   }
   const resolved: Array<{ householdMemberId: string; basisPoints: bigint }> = [];
   for (const instruction of instructions) {
@@ -1694,10 +1701,29 @@ async function resolveExpenseSplits(
   return { splits: resolved.map((item) => ({ householdMemberId: item.householdMemberId, percentage: Number(item.basisPoints) / 100 })) };
 }
 
-async function splitReplyClarification(context: AgentContext, message: string): Promise<AgentMessageResult> {
-  if (context.personal || message.includes("Integrantes activos:")) return clarification(["splits"], message);
+function heading(context: AgentContext, value: string): string {
+  const marker = context.source === "WHATSAPP" ? "*" : "**";
+  return `${marker}${value}${marker}`;
+}
+
+function splitPrompt(context: AgentContext, names: string[], totalAmount?: number): string {
+  const examples = names.length === 2 && normalizeMemberName(names[0]) !== normalizeMemberName(names[1])
+    ? ["50/50", `${names[0]} 70%, ${names[1]} 30%`, ...names.map((name) => `100% ${name}`)]
+    : ["Indica el nombre de cada participante y su porcentaje."];
+  return [
+    heading(context, "👥 ¿Cómo quieres distribuir el gasto?"),
+    ...(totalAmount === undefined ? [] : [`💰 Monto: ${formatCopMoney(totalAmount)}`]),
+    `${heading(context, "Integrantes del hogar:")}\n${names.map((name) => `• ${name}`).join("\n")}`,
+    `${heading(context, "Puedes responder:")}\n${examples.map((example) => `• ${example}`).join("\n")}`,
+    "También puedes indicar otros porcentajes.",
+  ].join("\n\n");
+}
+
+async function splitReplyClarification(context: AgentContext, message: string, totalAmount?: number): Promise<AgentMessageResult> {
+  if (context.personal || message.startsWith(heading(context, "👥 ¿Cómo quieres distribuir el gasto?"))) return clarification(["splits"], message);
   const members = await listHouseholdMembers({ householdId: context.householdId });
-  return clarification(["splits"], `${message} Integrantes activos: ${members.map((member) => member.displayName).join(", ")}.`);
+  if (!members.some((member) => member.id === context.actorMemberId)) return clarification(["splits"], "Tu membresía ya no está activa.");
+  return clarification(["splits"], `${message}\n\n${splitPrompt(context, members.map((member) => member.displayName), totalAmount)}`);
 }
 
 function looksLikeSplitReply(message: string): boolean {
@@ -1831,7 +1857,7 @@ async function parseSplitReply(
     if (!own && (others.length !== 1 || (!other && (first !== second || first + second !== 100)))) {
       return {
         splits: [], splitInstructions: [],
-        error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : `Indica a qué integrante corresponde cada porcentaje. Integrantes activos: ${members.map((member) => member.displayName).join(", ")}.`,
+        error: context.personal ? "Mis finanzas admite únicamente una cuota propia del 100%." : "Indica a qué integrante corresponde cada porcentaje.",
       };
     }
     const self: ExpenseSplitInstruction = { participant: "SELF", name: null, percentage: own ? "100" : String(first), equalShare: false };
@@ -1939,6 +1965,7 @@ async function toProposalInput(
     context,
     interpretation.splitInstructions,
     interpretation.splitRequested,
+    totalAmount as number,
   );
   if (splitResult.error) {
     const pendingSplitInstructions = interpretation.splitInstructions?.some(
@@ -2263,6 +2290,7 @@ async function completeOperationDraft(
   options: {
     defaultExpenseDate?: boolean;
     categoryEvidenceMessage?: string;
+    showSplitSummary?: boolean;
   } = {},
 ): Promise<AgentMessageResult> {
   const operationPayload = draft.payload as AgentOperationDraftPayload;
@@ -2299,7 +2327,7 @@ async function completeOperationDraft(
     }
     if (proposal.missingFields.includes("splits")) {
       await updateDraftOrThrow(context, draft, operation, "AWAITING_DETAILS", { ...operationPayload, splitRequested: true });
-      return clarification(["splits"], proposal.clarificationMessage ?? "¿Cómo quieres repartir el gasto?");
+      return splitReplyClarification(context, proposal.clarificationMessage ?? "Indica cómo repartir el gasto.", proposal.input.totalAmount);
     }
     const categoryName = operationPayload.categoryName?.trim() ?? "";
     const categories = await getCategoriesTool(context, "EXPENSE");
@@ -2355,13 +2383,27 @@ async function completeOperationDraft(
       if (categoryDecision.kind === "SUGGEST") {
         return suggestedCategoryClarification(categoryDecision.category);
       }
+      const macroMessage = selectedMacro
+        ? `Reconocí la categoría principal ${selectedMacro.macroName}. Elige la microcategoría:`
+        : operationPayload.categoryName
+          ? "No tengo esa categoría disponible. Elige una de estas opciones:"
+          : "Claro. ¿En qué categoría lo quieres registrar?";
+      let message = macroMessage;
+      if (options.showSplitSummary) {
+        const members = await listHouseholdMembers({ householdId: context.householdId });
+        if (!members.some((member) => member.id === context.actorMemberId)) {
+          return clarification(["categoryId"], "Tu membresía ya no está activa.");
+        }
+        const lines = proposalDistributionLines(
+          proposal.input.totalAmount,
+          proposal.input.splits,
+          (id) => members.find((member) => member.id === id)?.displayName,
+        );
+        message = [heading(context, "Distribución seleccionada:"), ...lines.slice(1).map((line) => line.replace(/^- /, "• ").replace(" · ", " — ")), "", `📂 ${macroMessage}`].join("\n");
+      }
       return categoryClarification(
         context,
-        selectedMacro
-          ? `Reconocí la categoría principal ${selectedMacro.macroName}. Elige la microcategoría:`
-          : operationPayload.categoryName
-          ? "No tengo esa categoría disponible. Elige una de estas opciones:"
-          : "Claro. ¿En qué categoría lo quieres registrar?",
+        message,
         "EXPENSE",
         selectedMacroId,
       );
@@ -2688,7 +2730,7 @@ export async function processAgentMessage(
     }
     if (activeDraft?.status === "AWAITING_DETAILS") {
       const missingFields = await getDraftMissingFields(context, activeDraft);
-      if (missingFields.length === 1 && missingFields[0] === "splits") return splitReplyClarification(context, "¿Cómo quieres repartir el gasto? Indica los porcentajes.");
+      if (missingFields.length === 1 && missingFields[0] === "splits") return splitReplyClarification(context, "Todavía falta indicar el reparto.", toAmount(activeDraft.payload.amount) ?? undefined);
       return operationDetailsClarification(
         activeDraft.operationType,
         missingFields,
@@ -2741,7 +2783,7 @@ export async function processAgentMessage(
     }
     if (
       activeDraft?.status === "AWAITING_CATEGORY" &&
-      getPendingCategoryCreation(activeDraft)
+      getPendingCategoryCreation(activeDraft) && !isCancellation(message)
     ) {
       return rejectPendingCategoryCreation(context, activeDraft);
     }
@@ -2786,7 +2828,9 @@ export async function processAgentMessage(
         message: "Operación cancelada.",
       };
     }
-    return clarification(["proposalId"]);
+    return isCancellation(message)
+      ? clarification([], "No tienes ninguna operación pendiente por cancelar.")
+      : clarification(["proposalId"]);
   }
 
   let interpretation:
@@ -2855,7 +2899,7 @@ export async function processAgentMessage(
     ) {
       const splitReply = await parseSplitReply(context, message, (categoryDraft.payload as CategoryDraftExpensePayload).expense.splitInstructions ?? null);
       if (splitReply) {
-        if (splitReply.error) return splitReplyClarification(context, splitReply.error);
+        if (splitReply.error) return splitReplyClarification(context, splitReply.error, (categoryDraft.payload as CategoryDraftExpensePayload).expense.totalAmount);
         const expensePayload = (categoryDraft.payload as CategoryDraftExpensePayload).expense;
         const nextPayload: CategoryDraftExpensePayload = {
           ...(categoryDraft.payload as CategoryDraftExpensePayload),
@@ -3105,7 +3149,7 @@ export async function processAgentMessage(
     if (activeDraft.operationType === "CREATE_EXPENSE" && (await getDraftMissingFields(context, activeDraft)).includes("splits")) {
       const splitReply = await parseSplitReply(context, message, operationPayload.splitInstructions ?? null);
       if (splitReply) {
-        if (splitReply.error) return splitReplyClarification(context, splitReply.error);
+        if (splitReply.error) return splitReplyClarification(context, splitReply.error, toAmount(operationPayload.amount) ?? undefined);
         const updatedSplitPayload: AgentOperationDraftPayload = {
           ...operationPayload,
           splitRequested: true,
@@ -3118,7 +3162,7 @@ export async function processAgentMessage(
           "AWAITING_DETAILS",
           updatedSplitPayload,
         );
-        return completeOperationDraft(context, updatedSplitDraft, "CREATE_EXPENSE");
+        return completeOperationDraft(context, updatedSplitDraft, "CREATE_EXPENSE", { showSplitSummary: true });
       }
     }
     const pendingFields = await getDraftMissingFields(context, activeDraft);
@@ -3607,6 +3651,7 @@ export async function processAgentMessage(
     if (ambiguousPayment) return clarification(["paidByMemberName", "splits"], context.personal
       ? "Mis finanzas admite un solo pagador y el 100% propio. ¿Te referías a un reparto económico o a dos pagadores? Puedes aclarar la cuota propia o seleccionar explícitamente un hogar compartido."
       : "¿50/50 es el reparto económico o pagaron dos personas? El gasto admite un solo pagador. Primero dime quién pagó.");
+    if (proposal.missingFields.length === 1 && proposal.missingFields[0] === "splits") return splitReplyClarification(context, proposal.clarificationMessage ?? "Indica cómo repartir el gasto.", proposal.input.totalAmount);
     if (proposal.missingFields.length === 1 && proposal.clarificationMessage) return clarification(proposal.missingFields, proposal.clarificationMessage);
     return operationDetailsClarification(
       "CREATE_EXPENSE",

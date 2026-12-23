@@ -4876,7 +4876,11 @@ function HomePageContent() {
                 </span>
               </div>
               <p style={{ whiteSpace: "pre-line" }}>
-                {presentAgentResult(agentResult)}
+                {presentAgentResult(agentResult).split(/(\*\*(?:👥 ¿Cómo quieres distribuir el gasto\?|Integrantes del hogar:|Puedes responder:|Distribución seleccionada:)\*\*)/).map((part, index) =>
+                  index % 2 === 1 ? (
+                    <strong key={index}>{part.slice(2, -2)}</strong>
+                  ) : part,
+                )}
               </p>
             </article>
           )}

@@ -171,6 +171,18 @@ async function main() {
     "PASS valid request delegates to Conversation Service with controlled context",
   );
 
+  conversationResult = { type: "CLARIFICATION_REQUIRED", missingFields: [], message: "No tienes ninguna operación pendiente por cancelar." };
+  const cancel = await route.POST(jsonRequest(JSON.stringify({ message: "Cancelar" })));
+  assert.equal(cancel.status, 200);
+  assert.deepEqual(await json(cancel), { data: conversationResult });
+  assert.deepEqual(calls.at(-1).input, { message: "Cancelar" });
+  assert.equal(calls.at(-1).context.householdId, context.householdId);
+  conversationResult = { type: "CLARIFICATION_REQUIRED", missingFields: ["splits"], message: "**👥 ¿Cómo quieres distribuir el gasto?**\n\n💰 Monto: $ 50.000\n\n**Integrantes del hogar:**\n• Felipe\n• Luis" };
+  const split = await route.POST(jsonRequest(JSON.stringify({ message: "Gasté 50.000" })));
+  assert.equal(split.status, 200);
+  assert.deepEqual(await json(split), { data: conversationResult });
+  console.log("PASS H0.1.2 HTTP preserves controlled context and Web formatted messages");
+
   for (const request of [
     jsonRequest("{"),
     jsonRequest(""),
