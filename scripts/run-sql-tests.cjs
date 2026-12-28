@@ -128,8 +128,9 @@ async function runSqlFile(client, filePath, label, lifecycle = null, preparedSql
   const sql = preparedSql ?? (await expandPsqlIncludes(filePath));
   if (lifecycle) throwIfSignalRequested(lifecycle);
 
+  let result;
   try {
-    await client.query(sql);
+    result = await client.query(sql);
   } catch (error) {
     const position = Number(error.position ?? error.internalPosition);
     const source = error.internalPosition ? error.internalQuery : sql;
@@ -144,6 +145,7 @@ async function runSqlFile(client, filePath, label, lifecycle = null, preparedSql
   if (lifecycle) throwIfSignalRequested(lifecycle);
 
   console.log(`PASS ${label}`);
+  return result;
 }
 
 async function runLifecycleHarness(lifecycle, harnessPath, postgres) {
@@ -809,6 +811,9 @@ async function runSqlSuite(
       ["0074", "personal-finance-scalability.sql"],
       ["0075", "personal-finance-agent.sql"],
       ["0076", "pending-proposal-correction.sql"],
+      ["0077", "monthly-budgets.sql"],
+      ["0078", "budget-history.sql"],
+      ["0079", "agent-budget.sql"],
     ]);
     for (const migrationPath of migrationPaths) {
       if (verifiedWhatsAppCheckpoint && path.basename(migrationPath) === verifiedWhatsAppMigration) {
@@ -1384,6 +1389,20 @@ async function runSqlSuite(
           if (testName) {
             const testPath = path.join(testDirectory, testName);
             let sql;
+            if (testName === "agent-budget.sql") {
+              const fixture = await fs.readFile(path.join(testDirectory,"personal-finance-agent.sql"),"utf8");
+              const marker = " a:=public.fn_agent_whatsapp_personal_report";
+              if (!fixture.includes(marker)) throw new Error("Missing bound WhatsApp event");
+              const beforeEvent=fixture.indexOf("SET LOCAL ROLE service_role;");
+              if(beforeEvent<0 || beforeEvent>=fixture.indexOf(marker)) throw new Error("Missing authenticated budget actor");
+              const [web,wa] = (await fs.readFile(testPath,"utf8")).split("-- bound event");
+              if(!wa) throw new Error("Missing budget RPC fixture");
+              sql = fixture.slice(0,beforeEvent)+web+fixture.slice(beforeEvent,fixture.indexOf(marker))+wa;
+            }
+            if (testName === "budget-history.sql") {
+              const base = await fs.readFile(path.join(testDirectory,"monthly-budgets.sql"),"utf8");
+              sql = base.slice(0,base.indexOf("DO $$")) + await fs.readFile(testPath,"utf8");
+            }
             if (testName === "personal-finance-scalability.sql" && process.env.HOUSEMATE_SQL_SKIP_MASS_BENCHMARK === "1") {
               // H0: preserve functional assertions; the approved mass benchmark is separate.
               const source = await fs.readFile(testPath, "utf8");
@@ -1393,7 +1412,16 @@ async function runSqlSuite(
               sql = source.slice(0, offset) + "\nROLLBACK;\n";
               console.log("SQL functional regression 0074; previously accredited mass benchmark excluded");
             }
-            await runSqlFile(client, testPath, `SQL test ${testName} after ${migrationName}`, lifecycle, sql);
+            const result = await runSqlFile(client, testPath, `SQL test ${testName} after ${migrationName}`, lifecycle, sql);
+            if (testName === "monthly-budgets.sql") {
+              const sample = result.find((statement) => statement.rows[0]?.p1_ms)?.rows[0];
+              if (!sample) throw new Error("Missing local budget sample");
+              console.log(`P1 240 expenses: ${sample.p1_ms} ms, ${sample.p1_bytes} bytes JSON`);
+              await require("../tests/budget-concurrency.cjs")(postgres);
+              }
+            if (testName === "budget-history.sql") {
+              await require("../tests/budgets-http.cjs")(postgres);
+            }
           }
         }
       } finally {

@@ -1622,6 +1622,71 @@ async function main() {
   const categoryDraftService = load(categoryDraftServiceModule);
   const tool = load(toolModule);
   const conversation = load(conversationModule);
+  if(process.argv.includes("--p4-budget")){
+    const repository=load(path.join(root,"modules","budgets","agent-budget.repository.ts"));
+    let fail=false, status="ACTIVE", observed;
+    const macro={id:"a",name:"Alimentación",level:"MACRO",parent_id:null,limit:"100000",spent:"70000",state:"AVAILABLE",used_percent:"70"};
+    const micro={...macro,id:"b",level:"MICRO",name:"Domicilios",parent_id:"a",limit:"90000"};
+    repository.readAgentBudget=async (ctx,month)=>{
+      observed=month;
+      if(fail)throw new Error("private");
+      return {status,global:macro,expected_income:null,actual_income:"3000000",actual_expense:"82000",unassigned:null,assigned:"100000",covered:"70000",uncovered:"12000",planned_saving:"50000",categories:[macro,micro,{...micro,id:"c",name:"Mercado",limit:null},{...macro,id:"d",name:"Transporte",limit:"0",spent:"1",state:"EXCEEDED",used_percent:null},{...micro,id:"e",name:"Transporte",parent_id:"a"}]}
+    }
+    for(const source of ["WEB","WHATSAPP"]){
+      const clock=new Date("2027-01-01T02:00:00Z")
+      const ctx=source==="WEB"?contextA:withWhatsAppExecution({...contextA,source})
+      const counts=[proposals.length,categoryDrafts.length,createdExpenses.length,createdIncomes.length]
+      async function query(message,match,actor=ctx){
+        const r=await conversation.processAgentMessage(actor,{message},()=>assert.fail("model"),clock)
+        assert.equal(r.operation,"GET_BUDGET")
+        assert.match(r.message,match)
+        return r.message
+      }
+      await query("¿Cómo voy con mi presupuesto?",/2026-12/)
+      await query("¿Cuánto presupuesto tengo este mes?",/100.000/)
+      await query("¿Cuánto me queda para alimentación?",/30.000/)
+      await query("¿Cuánto me queda para domicilios?",/20.000/)
+      await query("¿Cuánto me queda para mercado?",/Consume el límite/)
+      await query("¿Cuánto me queda para transporte?",/Aclara/)
+      await query("¿Cuánto me queda para Alimentación → Domicilios?",/20.000/)
+      await query("¿Qué presupuestos están próximos al límite?",/No hay categorías/)
+      await query("¿Cuánto me queda disponible?",/30.000/)
+      await query("¿Qué pasa si gasto 200.000 en domicilios?",/270.000/)
+      await query("Si hago una compra de 50.000 en alimentación, ¿me excedería?",/120.000/)
+      await query("Ver presupuesto de 2026-11-12",/2026-11/)
+      await query("Presupuesto en el hogar secreto",/Selecciona el hogar/)
+      await query("¿Cuánto me queda para macro transporte?",/Exceso/)
+      await query("¿Cuál era mi presupuesto el mes pasado?",/2026-11/)
+      await query("¿Cuál era mi presupuesto en enero de 2023?",/2023-01/)
+      await query("¿Cuánto había planeado ahorrar?",/50.000/)
+      await query("¿Cuánto he gastado sin presupuesto?",/12.000/)
+      await query("¿En qué categorías me estoy excediendo?",/Transporte/)
+      await query("¿Qué pasa si gasto otros 80.000 en domicilios?",/70.000 → .*150.000/)
+      await query("¿Qué pasa si gasto 80.000 en domicilios a medias?",/110.000/,{...ctx,personal:true})
+      await query("Si gasto 80.000 en domicilios, mi parte 25%",/90.000/,{...ctx,personal:true})
+      await query("Si gasto 80.000 en domicilios 70/30",/porcentaje/,{...ctx,personal:true})
+      const tool=load(path.join(root,"modules","agent","tools","budget.tool.ts"))
+      const impact=totalAmount=>tool.expenseNotice(ctx,{totalAmount,expenseDate:"2025-02-19",categoryId:"b"})
+      assert.equal(await impact(1000),"")
+      assert.match(await impact(10000),/Próximo/)
+      assert.equal(observed,"2025-02")
+      assert.match(await impact(30000),/alcanzado/)
+      assert.match(await impact(31000),/Exceso/)
+      assert.match(await tool.expenseNotice(ctx,{totalAmount:1,expenseDate:"2025-01-01",categoryId:"d"}),/Exceso/)
+      status="DRAFT"
+      assert.equal(await impact(31000),"")
+      await query("Ver presupuesto",/borrador/)
+      status="NONE"
+      await query("Ver presupuesto",/No hay presupuesto/)
+      status="ACTIVE"
+      fail=true
+      await query("Ver presupuesto",/No pude/)
+      fail=false
+      assert.deepEqual([proposals.length,categoryDrafts.length,createdExpenses.length,createdIncomes.length],counts)
+      console.log("PASS P4 "+source+" summaries, routes, periods, simulations, thresholds, no writes")
+    }
+    return
+  }
   if (process.argv.includes("--h015")) {
     const { catalogResult, parseCatalogRequest } = load(path.join(root, "modules", "agent", "category-catalog.ts"));
     const largeCatalog = async movementType => ({
@@ -1708,18 +1773,29 @@ async function main() {
       };
       const ask = (context, message, changes, version) => conversation.processAgentMessage(context, { message, ...(version ? { proposalVersion: version } : {}) }, async () => ({ kind: "CORRECTION", changes }), now);
       const context = makeContext("expense");
+      const budgetRepo=load(path.join(root,"modules","budgets","agent-budget.repository.ts"))
+      let unavailable=false
+      budgetRepo.readAgentBudget=async (actor,period)=>{
+        assert.equal(actor.householdId,context.householdId)
+        if(unavailable)throw Error("internal")
+        return {status:"ACTIVE",global:{limit:null},categories:[{id:row().payload.expense.categoryId,name:"Límite del mes",parent_id:null,limit:"50000",spent:"30000"}]}
+      }
       const original = await tool.createExpenseTool(context, testExpense);
       const expenseCount = createdExpenses.length;
       const row = () => proposals.find(p => p.id === original.proposalId);
       const update = await ask(context, "Cambiar monto a 10000 y descripción a Almuerzo", [{ field: "amount", value: "10000" }, { field: "description", value: "Almuerzo" }]);
       assert.equal(update.type, "PROPOSAL_UPDATED", JSON.stringify(update));
       assert.equal(update.proposalId, original.proposalId);
+      assert.match(update.budgetNotice,/40.000/)
+      unavailable=true
       assert.equal(row().payload.expense.totalAmount, 10000);
       assert.equal(row().payload.expense.description, "Almuerzo");
       assert.deepEqual(row().payload.expense.splits, testExpense.splits);
       assert.equal(createdExpenses.length, expenseCount);
       const date = await ask(context, "Cambiar fecha a ayer", [{ field: "date", value: "ayer" }]);
       assert.equal(date.type, "PROPOSAL_UPDATED");
+      assert.match(date.budgetNotice,/No pude consultar/)
+      unavailable=false
       assert.equal(row().payload.expense.expenseDate, "2026-12-21");
       const literal = await ask(context, "Cambiar descripción a: Cambiar monto a 1", []);
       assert.equal(literal.type, "PROPOSAL_UPDATED");
@@ -1740,6 +1816,9 @@ async function main() {
       assert.equal(incomplete.type, "CLARIFICATION_REQUIRED", JSON.stringify(incomplete));
       assert.ok(row().payload.expense.pendingCorrection);
       assert.equal(row().payload.expense.totalAmount, beforeIncomplete);
+      const snapshot=JSON.stringify(row())
+      await conversation.processAgentMessage(context,{message:"Si gasto 10.000 en transporte"},undefined,now)
+      assert.equal(JSON.stringify(row()),snapshot)
       const blocked = await conversation.processAgentMessage(context, { message: "Sí" });
       assert.equal(blocked.type, "CLARIFICATION_REQUIRED");
       assert.equal(createdExpenses.length, expenseCount);
@@ -1755,6 +1834,7 @@ async function main() {
       // Fresh service entry point and persisted draft, then category option.
       const selected = await conversation.processAgentMessage(context, { message: "1" }, undefined, now);
       assert.equal(selected.type, "PROPOSAL_UPDATED", JSON.stringify(selected));
+      assert.match(selected.budgetNotice,/50.000/)
       assert.equal(row().payload.expense.totalAmount, 20000);
       assert.equal(row().payload.expense.categoryId, "category-market");
       assert.equal(row().payload.expense.pendingCorrection, undefined);
@@ -1914,6 +1994,10 @@ async function main() {
       assert.equal(proposal.payload.expense.paidByMemberId, memberA);
       assert.deepEqual(proposal.payload.expense.splits, [{ householdMemberId: memberA, percentage: 50 }, { householdMemberId: memberB, percentage: 50 }]);
       assert.equal(createdExpenses.length, before);
+      const originalSnapshot=JSON.stringify(proposals.find(row=>row.id===proposal.proposalId))
+      const inquiry=await conversation.processAgentMessage(shared,{message:"¿Cómo voy con mi presupuesto?"},undefined,later)
+      assert.equal(inquiry.operation,"GET_BUDGET")
+      assert.equal(JSON.stringify(proposals.find(row=>row.id===proposal.proposalId)),originalSnapshot)
       const expenseConfirmation = await conversation.processAgentMessage(shared, { message: "sí", proposalId: proposal.proposalId }, undefined, later);
       assert.equal(expenseConfirmation.type, "CONFIRMED");
       assert.equal(expenseConfirmation.message, undefined);

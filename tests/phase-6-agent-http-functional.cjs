@@ -258,6 +258,14 @@ async function main() {
     proposalVersion: null, presentedProposalId: null,
   });
   console.log("PASS client context fields are ignored");
+  const previousResult = conversationResult;
+  conversationResult = { type:"READ_RESULT", operation:"GET_BUDGET", message:"Presupuesto global", data:[] };
+  const budgetResponse=await route.POST(jsonRequest(JSON.stringify({message:"Ver presupuesto", householdId:"other"})));
+  assert.equal(budgetResponse.status,200);
+  assert.deepEqual((await json(budgetResponse)).data,conversationResult);
+  assert.deepEqual(calls.at(-1).context,context);
+  conversationResult=previousResult;
+  console.log("PASS P4 Web controlled budget result");
   personalPerspective = true;
   const personalProposal = await route.POST(jsonRequest(JSON.stringify({message:"Registra",personal:false,householdName:"Otro"})));
   assert.equal(personalProposal.status,200);

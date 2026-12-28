@@ -476,3 +476,5 @@ test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente
   await expect(page.getByText("Respuesta textual anterior")).toBeVisible();
   await expect(catalog).toHaveCount(0);
 });
+
+require("./budgets-browser.cjs")(install);

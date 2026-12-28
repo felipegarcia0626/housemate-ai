@@ -95,3 +95,6 @@ H0 A01–04 tiene precedencia sobre esta matriz por continuidad técnica, no se 
 | | pendiente / en curso / verificado / diferido / descartado | | | | | |
 
 Cuando una mejora se apruebe, acotar archivos, cambios de datos, autorización, pruebas y decisión de despliegue. Este documento está diseñado para reutilizarse sin otra auditoría integral; la arquitectura y contratos vigentes siguen siendo la fuente de verdad.
+
+### P5 · Presupuestos mensuales
+Paquete 0077–0079 aplicado en HouseMate. El alcance del módulo, evidencia técnica y aceptación están en monthly-budget-core.md, sección P5. Tras la aceptación, valorar la trazabilidad estadística y exclusiones persistentes únicamente si el uso lo justifica. Arrastre, fondos, alertas programadas, predicciones e integración bancaria continúan fuera de V1.

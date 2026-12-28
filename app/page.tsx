@@ -6,9 +6,11 @@ import {
   Suspense,
   useEffect,
   useMemo,
+  useCallback,
   useRef,
   useState,
 } from "react";
+import { BudgetModule } from "@/components/budgets/budget-module";
 import { AgentCategoryCatalog } from "@/components/agent-category-catalog";
 import type { AgentCategoryCatalogGroup } from "@/modules/agent/agent.types";
 import { DetailEye, MovementDetailDialog } from "@/components/movement-detail-dialog";
@@ -32,7 +34,7 @@ import {
   proposalDistributionLines,
 } from "@/modules/agent/agent-presentation";
 
-type Section = "dashboard" | "expenses" | "incomes" | "balance" | "agent";
+type Section = "dashboard" | "expenses" | "incomes" | "balance" | "budgets" | "agent";
 type ResourceKey =
   | "expenses"
   | "incomes"
@@ -125,6 +127,7 @@ type Balance = {
   members: { memberId: string; paid: number; share: number; balance: number }[];
 };
 type AgentResult = {
+  budgetNotice?: string;
   categoryCatalog?: AgentCategoryCatalogGroup[];
   destinationHousehold?: string;
   type?: string;
@@ -689,10 +692,14 @@ function HomePageContent() {
       value === "expenses" ||
       value === "incomes" ||
       value === "balance" ||
+      value === "budgets" ||
       value === "agent"
       ? value
       : "dashboard";
   });
+  const budgetGuard = useRef<(() => boolean) | null>(null);
+  const mayLeaveBudget = useCallback(() => budgetGuard.current?.() ?? true, []);
+  const [budgetRefresh, setBudgetRefresh] = useState(0);
   const consumedSectionParam = useRef<string | null>(null);
   useEffect(() => {
     const value = searchParams.get("section");
@@ -704,10 +711,11 @@ function HomePageContent() {
       value === "expenses" ||
       value === "incomes" ||
       value === "balance" ||
+      value === "budgets" ||
       value === "agent"
         ? value
         : "dashboard";
-    if (nextSection !== section) startTransition(() => setSection(nextSection));
+    if (nextSection !== section && mayLeaveBudget()) startTransition(() => setSection(nextSection));
     const url = new URL(window.location.href);
     url.searchParams.delete("section");
     window.history.replaceState(
@@ -715,7 +723,7 @@ function HomePageContent() {
       "",
       `${url.pathname}${url.search}${url.hash}`,
     );
-  }, [searchParams, section]);
+  }, [searchParams, section, mayLeaveBudget]);
   const [dashboardRefreshVersion, setDashboardRefreshVersion] = useState(0);
   const [balance, setBalance] = useState<Balance | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -1376,6 +1384,7 @@ function HomePageContent() {
   }
 
   function chooseAgentSuggestion(message: string): void {
+    if (!mayLeaveBudget()) return;
     setSection("agent");
     setAgentMessage(message);
     catalogProposalContext.current = null;
@@ -1601,6 +1610,7 @@ function HomePageContent() {
   }
 
   async function signOut(): Promise<void> {
+    if (!mayLeaveBudget()) return;
     if (!supabase) return;
     invalidateHouseholdOperations();
     await fetch("/api/auth/household-selection", { method: "DELETE" }).catch(
@@ -1615,6 +1625,7 @@ function HomePageContent() {
   }
 
   async function selectHousehold(householdId: string): Promise<boolean> {
+    if (!mayLeaveBudget()) return false;
     personalCreation.current = false;
     setManageIndividual(false);
     setPersonalListScope(undefined);
@@ -2270,7 +2281,9 @@ function HomePageContent() {
         body: JSON.stringify({ message: agentMessage, proposalVersion: agentResult?.proposalVersion ?? catalogProposalContext.current?.proposalVersion ?? null, presentedProposalId: agentResult?.proposalVersion ? agentResult.proposalId : catalogProposalContext.current?.proposalId ?? null }),
       });
       if (generation !== householdGeneration.current) return;
-      if (result.operation === "GET_CATEGORIES" && Array.isArray(result.categoryCatalog)) {
+      if (result.operation === "GET_BUDGET") {
+        if (agentResult?.proposalVersion) catalogProposalContext.current = { proposalVersion: agentResult.proposalVersion, proposalId: agentResult.proposalId };
+      } else if (result.operation === "GET_CATEGORIES" && Array.isArray(result.categoryCatalog)) {
         setCatalogResponseNumber(value => value + 1);
         if (agentResult?.proposalVersion) catalogProposalContext.current = { proposalVersion: agentResult.proposalVersion, proposalId: agentResult.proposalId };
         if (agentCatalogKey) try { window.sessionStorage.setItem(agentCatalogKey, JSON.stringify(result)); } catch { /* optional tab storage */ }
@@ -2440,12 +2453,14 @@ function HomePageContent() {
 
   function presentAgentResult(result: AgentResult): string {
     if (result.type === "CONFIRMED" && result.message) return result.message;
+    const impact = result.budgetNotice ? result.budgetNotice+"\n" : "";
     const destination = result.destinationHousehold ? `Destino: ${result.destinationHousehold}\n` : "";
     if (result.type === "PROPOSAL_CREATED")
-      return destination + presentCreatedProposal(result);
+      return destination + impact + presentCreatedProposal(result);
     if (result.type === "PROPOSAL_UPDATED")
-      return destination + presentUpdatedProposal(result);
+      return destination + impact + presentUpdatedProposal(result);
     if (result.type !== "READ_RESULT") return destination + describeAgentResult(result);
+    if (result.operation === "GET_BUDGET") return result.message ?? "Presupuesto no disponible.";
     if (result.operation === "GET_PERSONAL_FINANCES") return result.message ?? "No pude completar la consulta personal.";
     if (result.operation === "GET_PERIOD_FINANCIAL_SUMMARY") return result.message ?? "No pude completar la consulta del período.";
     if (result.operation === "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY") {
@@ -3144,7 +3159,10 @@ function HomePageContent() {
         )}
         <button
           className="refresh"
-          onClick={() => void refresh()}
+          onClick={() => {
+            if (section !== "budgets") void refresh();
+            else if (mayLeaveBudget()) setBudgetRefresh(value => value + 1);
+          }}
           disabled={loading}
         >
           Actualizar
@@ -3159,12 +3177,14 @@ function HomePageContent() {
         <Link
           className="refresh"
           href="/household"
-          onClick={() => {
+          onClick={(event) => {
+            if (!mayLeaveBudget()) { event.preventDefault(); return; }
             const validSection =
               section === "dashboard" ||
               section === "expenses" ||
               section === "incomes" ||
               section === "balance" ||
+              section === "budgets" ||
               section === "agent";
             if (!validSection) return;
             window.sessionStorage.setItem(
@@ -3186,12 +3206,12 @@ function HomePageContent() {
       </header>
       <nav className="nav" aria-label="Navegación principal">
         {(
-          ["dashboard", "expenses", "incomes", "balance", "agent"] as Section[]
+          ["dashboard", "expenses", "incomes", "balance", "budgets", "agent"] as Section[]
         ).map((item) => (
           <button
             key={item}
             className={section === item ? "active" : ""}
-            onClick={() => { setManageIndividual(false); setSection(item); }}
+            onClick={() => { if (section !== item && !mayLeaveBudget()) return; setManageIndividual(false); setSection(item); }}
           >
             {item === "dashboard"
               ? "Dashboard"
@@ -3201,7 +3221,7 @@ function HomePageContent() {
                   ? "Ingresos"
                   : item === "balance"
                     ? "Balance"
-                    : "Agente IA"}
+                    : item === "budgets" ? "Presupuestos" : "Agente IA"}
           </button>
         ))}
       </nav>
@@ -3229,6 +3249,9 @@ function HomePageContent() {
         <div hidden={!showPersonal || loading}>
           <PersonalFinancesView key={activeHousehold.householdId + personalSection} section={personalSection} initialScope={personalListScope} onSelectOrigin={selectHousehold} refreshVersion={dashboardRefreshVersion} />
         </div>
+      )}
+      {section === "budgets" && activeHousehold && (
+        <BudgetModule key={activeHousehold.householdId + ":" + budgetRefresh} household={activeHousehold.householdId} name={activeHousehold.householdName} api={api} guard={budgetGuard} />
       )}
       {!loading && section === "dashboard" && (
         <FinancialDashboard

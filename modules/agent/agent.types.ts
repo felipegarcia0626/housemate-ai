@@ -209,6 +209,7 @@ export interface AgentClarificationResult {
 }
 
 export interface AgentProposalMessageResult extends ExpenseProposalResult {
+  budgetNotice?: string;
   proposalVersion?: string;
   type: "PROPOSAL_CREATED";
   operationType: "CREATE_EXPENSE" | "CREATE_INCOME";
@@ -216,6 +217,7 @@ export interface AgentProposalMessageResult extends ExpenseProposalResult {
 }
 
 export interface AgentProposalUpdatedMessageResult {
+  budgetNotice?: string;
   proposalVersion?: string;
   message?: string;
   type: "PROPOSAL_UPDATED";
@@ -252,6 +254,7 @@ export interface AgentInterpretationErrorResult {
 }
 
 export type AgentReadOperation =
+  | "GET_BUDGET"
   | "GET_PERSONAL_FINANCES"
   | "GET_PERIOD_FINANCIAL_SUMMARY"
   | "GET_PERIOD_EXPENSE_CATEGORY_SUMMARY"

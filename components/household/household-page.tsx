@@ -150,7 +150,7 @@ export function HouseholdPage() {
       <button className="refresh household-back" type="button" onClick={() => {
         const returnTo = window.sessionStorage.getItem("housemate.household.returnTo");
         window.sessionStorage.removeItem("housemate.household.returnTo");
-        const validReturnTo = returnTo === "dashboard" || returnTo === "expenses" || returnTo === "incomes" || returnTo === "balance" || returnTo === "agent";
+        const validReturnTo = returnTo === "dashboard" || returnTo === "expenses" || returnTo === "incomes" || returnTo === "balance" || returnTo === "budgets" || returnTo === "agent";
         router.push(validReturnTo ? `/?section=${returnTo}` : "/");
       }} aria-label="Volver a la vista anterior">← Volver</button>
       <header className="household-header">

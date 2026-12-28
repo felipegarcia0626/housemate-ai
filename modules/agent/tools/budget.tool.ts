@@ -1,0 +1,466 @@
+import type { AgentContext, AgentMessageResult } from "../agent.types";
+import {
+  financialToday,
+  relativeFinancialPeriod,
+} from "../financial-query-intent";
+import { categoryQuery } from "@/modules/categories/category-resolution";
+import { normalizeCategoryName as norm } from "@/modules/categories/category.types";
+import { readAgentBudget } from "@/modules/budgets/agent-budget.repository";
+import type {
+  BudgetPlan,
+  BudgetCategory,
+  BudgetMetrics,
+} from "@/modules/budgets/budget.contract";
+import { cents, cop } from "@/modules/budgets/budget-preview";
+
+const months =
+  "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(
+    " ",
+  );
+function monthFor(s: string, now: Date) {
+  const today = financialToday(now);
+  const named = months.filter((m) => new RegExp("\\b" + m + "\\b").test(s));
+  if (
+    named.length > 1 ||
+    /\b(semana|trimestre|entre fechas|desde|hasta|ultimos|ano|meses)\b/.test(s)
+  )
+    return null;
+  if ((s.match(/\b\d{4}-\d\d/g) ?? []).length > 1) return null;
+  const iso = s.match(/\b(\d{4})-(0[1-9]|1[0-2])(?:-(\d\d))?\b/);
+  if (iso) {
+    if (iso[3] && new Date(iso[0] + "T00:00Z").getUTCDate() !== Number(iso[3]))
+      return null;
+    return iso[1] + "-" + iso[2];
+  }
+  const year = s.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (named.length)
+    return (
+      (year ?? today.slice(0, 4)) +
+      "-" +
+      String(months.indexOf(named[0]) + 1).padStart(2, "0")
+    );
+  const local = s.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+  if (local) {
+    const date =
+      local[3] +
+      "-" +
+      local[2].padStart(2, "0") +
+      "-" +
+      local[1].padStart(2, "0");
+    return new Date(date + "T00:00Z").getUTCDate() === Number(local[1])
+      ? date.slice(0, 7)
+      : null;
+  }
+  if (
+    year ||
+    /\d{4}-\d|\b\d{1,2}\/\d{1,2}\b/.test(
+      s.replace(/\b\d{1,3}\/\d{1,3}\b/g, (pair) =>
+        pair
+          .split("/")
+          .map(Number)
+          .reduce((a, b) => a + b) === 100
+          ? ""
+          : pair,
+      ),
+    )
+  )
+    return null;
+  if (/\b(?:mes que viene|proximo mes|mes siguiente)\b/.test(s))
+    return new Date(
+      Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 1),
+    )
+      .toISOString()
+      .slice(0, 7);
+  return (
+    relativeFinancialPeriod(
+      s.replace(/(?:el )?mes (?:anterior|pasado)/, "mes pasado"),
+      now,
+    )?.from ?? today
+  ).slice(0, 7);
+}
+function path(plan: BudgetPlan, c: BudgetCategory) {
+  return c.parent_id
+    ? (plan.categories.find((p) => p.id === c.parent_id)?.name ?? "Macro") +
+        " → " +
+        c.name
+    : c.name;
+}
+function applicable(plan: BudgetPlan, c?: BudgetCategory) {
+  const parent = c?.parent_id
+    ? plan.categories.find((p) => p.id === c.parent_id)
+    : undefined;
+  return [parent, c].filter(
+    (l): l is BudgetCategory => !!l && l.limit !== null,
+  );
+}
+function remaining(n: bigint) {
+  return n < BigInt(0) ? "Exceso " + cop(-n) : "Disponible " + cop(n);
+}
+function line(label: string, l: BudgetMetrics) {
+  if (l.limit === null)
+    return label + ": sin límite propio · gasto " + cop(l.spent);
+  const state = {
+    EXCEEDED: "Excedido",
+    REACHED: "Alcanzado",
+    NEAR_LIMIT: "Próximo al límite",
+    AVAILABLE: "Disponible",
+    UNBUDGETED: "Sin límite",
+  }[l.state ?? "UNBUDGETED"];
+  return (
+    label +
+    " · " +
+    state +
+    "\nLímite " +
+    cop(l.limit) +
+    " · gasto " +
+    cop(l.spent) +
+    " · " +
+    remaining(cents(l.limit)! - cents(l.spent)!) +
+    (l.used_percent === null ? "" : " · " + l.used_percent + "%")
+  );
+}
+function project(
+  plan: BudgetPlan,
+  c: BudgetCategory | undefined,
+  delta: bigint,
+  warning: boolean,
+) {
+  const levels = applicable(plan, c);
+  const lines: string[] = [];
+  if (!warning) {
+    lines.push("Importe simulado " + cop(delta));
+    if (!levels.length)
+      lines.push("Sin límite aplicable. El gasto quedaría sin cobertura.");
+  }
+  const groups = new Map<string, string[]>();
+  function add(label: string, l: BudgetMetrics) {
+    const cap = cents(l.limit)!,
+      spent = cents(l.spent)!,
+      after = spent + delta;
+    if (warning && after * BigInt(100) < cap * BigInt(80)) return;
+    const state =
+      after > cap
+        ? "Exceso proyectado " + cop(after - cap)
+        : after === cap
+          ? "Límite alcanzado"
+          : after * BigInt(100) >= cap * BigInt(80)
+            ? "Próximo al límite"
+            : "Dentro del límite";
+    const detail =
+      label +
+      " · actual → proyectado: " +
+      cop(spent) +
+      " → " +
+      cop(after) +
+      " de " +
+      cop(cap) +
+      " · " +
+      remaining(cap - after);
+    groups.set(state, [...(groups.get(state) ?? []), detail]);
+  }
+  for (const l of levels) add(path(plan, l), l);
+  if (
+    warning &&
+    levels.length &&
+    plan.global.limit !== null &&
+    !levels.some(
+      (l) => l.limit === plan.global.limit && l.spent === plan.global.spent,
+    )
+  )
+    add("Global cubierto", plan.global);
+  if (!warning && plan.global.limit !== null) {
+    const before = cents(plan.global.spent)!;
+    const projected = before + (levels.length ? delta : BigInt(0));
+    lines.push(
+      "Consumo global cubierto " +
+        cop(before) +
+        " → " +
+        cop(projected) +
+        " · " +
+        remaining(cents(plan.global.limit)! - projected),
+    );
+  }
+  for (const [title, details] of groups) lines.push(title, ...details);
+  return lines.join("\n");
+}
+function render(
+  plan: BudgetPlan,
+  s: string,
+  simulation: boolean,
+  personal: boolean,
+) {
+  if (plan.status === "NONE") return "No hay presupuesto para este mes.";
+  if (plan.status !== "ACTIVE")
+    return "Existe un borrador sin activar. No hay límites vigentes.";
+  const text = s
+    .replace(/\b(?:en|del?|para)?\s*\d{1,2}[/-]\d{1,2}[/-]\d{4}\b/g, "")
+    .replace(
+      /\b(?:este mes|el mes pasado|mes pasado|mes anterior|hoy|ayer|manana)\b/g,
+      "",
+    )
+    .replace(
+      /\b(?:en|de|para)?\s*(?:\d{4}-\d\d(?:-\d\d)?|(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de \d{4})?)\b/g,
+      "",
+    )
+    .trim();
+  const asked = text
+    .replace(
+      /\b(?:mi parte|mi cuota|yo|me corresponde|entre |con un reparto|con reparto)\b.*$/,
+      "",
+    )
+    .trim()
+    .replace(/\b(?:para|en) (?:este mes|el mes pasado)$/, "")
+    .match(
+      /\b(?:para|en|de la categoria|presupuesto de|limite de)\s+(?:la categoria |la )?(.+?)(?:,|$)/,
+    )?.[1];
+  let category: BudgetCategory | undefined;
+  if (
+    asked &&
+    !/^(?:que |mis |el hogar|este hogar|este presupuesto|ahorro|gastos|total|mi presupuesto)/.test(
+      asked,
+    )
+  ) {
+    const q = categoryQuery(
+      asked
+        .replace(
+          /\s+(?:si |a medias|al \d|repartido|dividido|compartido|mi parte|mi cuota|yo |\d+\/\d+).*$/,
+          "",
+        )
+        .replace(/\s+de\s+(?=\S+)/, " → "),
+    );
+    const matches = plan.categories.filter(
+      (c) =>
+        (!q.level || c.level === q.level) &&
+        [norm(c.name), norm(path(plan, c))].includes(q.name),
+    );
+    if (matches.length !== 1)
+      return matches.length
+        ? "Aclara la ruta en tu pregunta: " +
+            matches.map((c) => c.level + " " + path(plan, c)).join(" o ")
+        : "¿Qué categoría de gasto quieres consultar? Indica la ruta completa.";
+    category = matches[0];
+  }
+  if (simulation) {
+    const match = text.match(
+      /\b(?:gasto|gastara|gastase|gastar|compra(?: de)?|pago|pagar|gastar[a]? otros)\s+(?:otros?\s+)?(?:\$\s*)?(\d[\d.,]*)/,
+    );
+    const amount = cents(
+      match?.[1].replace(/\.$/, "").replace(/\.(?=\d{3}(?:\.|,|$))/g, "") ??
+        null,
+    );
+    if (
+      !amount ||
+      amount <= BigInt(0) ||
+      /\b\d[\d.,]* (?:mil|millones?|usd|eur)\b/.test(text)
+    )
+      return "¿Qué importe quieres simular en COP?";
+    if (!category) return "¿En qué categoría simulo el gasto?";
+    let delta = amount;
+    if (personal) {
+      const fixed = text.match(
+        /\b(?:mi parte|mi cuota|me corresponde|asumo)\s*(?:es |de |seria )?\$?\s*([\d.,]+)(?![\d.,]|\s*%)/,
+      );
+      const ratio = text.match(
+        /\b(?:mi (?:cuota|parte)(?: es| seria| del| de)?|me corresponde|asumo|yo)\s*(?:el )?(\d{1,3}(?:[.,]\d{1,2})?)\s*%/,
+      );
+      if (ratio && fixed) return "Indica solo una cuota económica propia.";
+      if (fixed) {
+        const own = cents(fixed[1].replace(/\.(?=\d{3}(?:\.|,|$))/g, ""));
+        if (own === null || own > amount)
+          return "Indica una cuota válida que no supere el gasto.";
+        delta = own;
+      } else if (ratio) {
+        const bps = cents(ratio[1])!;
+        if (bps > BigInt(10000))
+          return "Indica una cuota propia entre 0 y 100 %.";
+        const product = amount * bps;
+        if (product % BigInt(10000))
+          return "Indica el importe exacto de tu cuota en centavos.";
+        delta = product / BigInt(10000);
+      } else if (
+        /\b50\/50\b|a medias|mitad y mitad/.test(text) &&
+        amount % BigInt(2) === BigInt(0)
+      )
+        delta = amount / BigInt(2);
+      else if (
+        /%|\d+\/\d+|repart|compart|divid|mitad|entre |a medias/.test(text)
+      )
+        return "¿Qué porcentaje te corresponde?";
+    }
+    return (
+      (personal ? "Cuota personal" : "Gasto colectivo") +
+      " · " +
+      path(plan, category) +
+      "\n" +
+      project(plan, category, delta, false)
+    );
+  }
+  const alerts = plan.categories.filter((c) =>
+    ["NEAR_LIMIT", "REACHED", "EXCEEDED"].includes(c.state ?? ""),
+  );
+  const describe = (c: BudgetCategory) => line(path(plan, c), c);
+  if (category) {
+    const list = [describe(category)];
+    if (category.parent_id && category.limit === null) {
+      const parent = applicable(plan, category)[0];
+      if (parent) list.push("Consume el límite de " + describe(parent));
+    }
+    return [
+      ...list,
+      ...alerts
+        .filter((l) => l.parent_id === category.id)
+        .slice(0, 8)
+        .map(describe),
+    ].join("\n");
+  }
+  if (/sin asignar|sin asignacion/.test(s))
+    return "Ingreso sin asignar tras límites y ahorro: " + cop(plan.unassigned);
+  if (/ahorr/.test(s) && !category)
+    return (
+      "Ahorro planificado: " + cop(plan.planned_saving) + " (meta del mes)."
+    );
+  if (/sin (?:presupuesto|cobertura)/.test(s))
+    return "Gasto sin presupuesto: " + cop(plan.uncovered);
+  if (/exced|superad|proxim|alcanzad|cerca/.test(s)) {
+    const list = alerts.filter((c) =>
+      /proxim|cerca/.test(s)
+        ? c.state === "NEAR_LIMIT"
+        : /alcanzad/.test(s)
+          ? c.state === "REACHED"
+          : c.state === "EXCEEDED",
+    );
+    return (
+      list.slice(0, 10).map(describe).join("\n") +
+        (list.length > 10
+          ? "\nHay " +
+            (list.length - 10) +
+            " más. Consulta Categorías en Presupuestos."
+          : "") || "No hay categorías en ese estado."
+    );
+  }
+  return [
+    "Ingreso esperado " +
+      cop(plan.expected_income) +
+      " · real " +
+      cop(plan.actual_income),
+    "Asignado " +
+      cop(plan.assigned) +
+      " · ingreso sin asignar " +
+      cop(plan.unassigned),
+    "Gasto real " +
+      cop(plan.actual_expense) +
+      " · cubierto " +
+      cop(plan.covered) +
+      " · sin presupuesto " +
+      cop(plan.uncovered),
+    "Ahorro planificado " + cop(plan.planned_saving),
+    line("Presupuesto global", plan.global),
+    ...alerts.slice(0, 3).map(describe),
+  ].join("\n");
+}
+export async function budgetQuery(
+  ctx: AgentContext,
+  message: string,
+  now: Date,
+): Promise<AgentMessageResult | null> {
+  const s = norm(message)
+    .replace(/[¿?¡!]/g, "")
+    .replace(/\.$/, "")
+    .trim();
+  const simulation =
+    /\b(?:si (?:gasto|gastara|gastase|compro|hago una compra|pago)|simula(?:r)? (?:un )?gasto)\b/.test(
+      s,
+    );
+  if (
+    !simulation &&
+    /^(?:cambia|modifica|edita|registra|anota|agrega|crea|guarda|ajusta)\b/.test(
+      s,
+    ) &&
+    !/^\w+ (?:el |mi |un )?presupuesto\b/.test(s)
+  )
+    return null;
+  if (
+    !simulation &&
+    !/\b(?:presupuestos?|presupuestado|planeado ahorrar|planee ahorrar|planeaba ahorrar|ahorro previsto|ahorro planificado|categorias.*excediendo|limites?|me estoy excediendo|cuanto me queda (?:disponible|para)|sin asignar|sin cobertura)\b/.test(
+      s,
+    )
+  )
+    return null;
+
+  function reply(message: string): AgentMessageResult {
+    return {
+      type: "READ_RESULT",
+      operation: "GET_BUDGET",
+      data: [],
+      message:
+        message + (simulation ? "\nNo se registró ningún movimiento." : ""),
+    };
+  }
+  if (
+    !simulation &&
+    /\b(?:crear?|modifica|ajusta|activa|edita|elimina|cambiar?|guarda)\b/.test(
+      s,
+    )
+  )
+    return reply(
+      "Puedes editar el presupuesto desde Configuración en Presupuestos.",
+    );
+  if (
+    /\b(?:otro hogar|otros hogares|otro miembro|todos los hogares|del hogar |en el hogar |de mi hogar )/.test(
+      s,
+    )
+  )
+    return reply(
+      "Selecciona el hogar que quieres consultar y repite la pregunta sin indicar otro destino.",
+    );
+  if (/\b(?:dia|mes) (?:\d+|de ayer)\b/.test(s) && !s.match(/\d{4}-\d{2}/))
+    return reply("Indica el periodo con mes y año.");
+  const month = monthFor(s, now);
+  if (!month) return reply("¿Qué mes y año quieres consultar?");
+  try {
+    const plan = await readAgentBudget(ctx, month);
+    return reply(
+      (ctx.personal
+        ? "Mis finanzas"
+        : "Hogar colectivo " + (ctx.householdName ?? "activo")) +
+        " · " +
+        month +
+        " · " +
+        (plan.status === "ACTIVE" ? "Activo" : "Sin activar") +
+        "\n" +
+        render(plan, s, simulation, !!ctx.personal),
+    );
+  } catch {
+    return reply(
+      "No pude consultar el presupuesto. Verifica el acceso y vuelve a intentarlo.",
+    );
+  }
+}
+export async function expenseNotice(
+  ctx: AgentContext,
+  expense: {
+    expenseDate: string;
+    categoryId?: string | null;
+    totalAmount: number;
+    splits?: { householdMemberId: string; percentage: number }[];
+  },
+) {
+  if (
+    ctx.personal &&
+    (!expense.splits ||
+      expense.splits.length !== 1 ||
+      expense.splits[0].householdMemberId !== ctx.actorMemberId ||
+      expense.splits[0].percentage !== 100)
+  )
+    throw Error("Invalid allocation");
+  const month = expense.expenseDate.slice(0, 7);
+  const plan = await readAgentBudget(ctx, month);
+  if (plan.status !== "ACTIVE") return "";
+  const category = plan.categories.find((c) => c.id === expense.categoryId);
+  const delta = cents(String(expense.totalAmount));
+  if (!delta || delta < BigInt(0)) throw Error("Invalid expense");
+  const warning = project(plan, category, delta, true);
+  return warning
+    ? "⚠️ Presupuesto " + month + " · estimación actual\n" + warning
+    : "";
+}

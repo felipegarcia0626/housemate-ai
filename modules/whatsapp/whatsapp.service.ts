@@ -466,6 +466,7 @@ function renderAgentResult(
     case "CLARIFICATION_REQUIRED":
       return result.message || "Necesito más información para continuar.";
     case "READ_RESULT":
+      if (result.operation === "GET_BUDGET") return result.message ?? "Presupuesto no disponible.";
       if (result.operation === "GET_PERSONAL_FINANCES") return result.message ?? "No pude completar la consulta personal.";
       if (result.operation === "GET_PERIOD_FINANCIAL_SUMMARY") {
         return result.message ?? "No pude completar la consulta del período.";
@@ -941,7 +942,7 @@ async function processWithSelectedHousehold(
   await context.whatsappExecution.assertCurrent();
   const destination = (result.type === "PROPOSAL_CREATED" || result.type === "PROPOSAL_UPDATED" || (result.type === "CONFIRMED" && !result.message))
     ? `Destino: ${household.householdName}\n` : "";
-  await sendWhatsAppReply(message, destination + renderAgentResult(result, labels), true);
+  await sendWhatsAppReply(message, destination + ("budgetNotice" in result && result.budgetNotice ? result.budgetNotice + "\n" : "") + renderAgentResult(result, labels), true);
 }
 
 function eventFingerprintInput(message: WhatsAppTextMessage) {

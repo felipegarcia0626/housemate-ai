@@ -1010,3 +1010,6 @@ Durante el MVP:
 Protegemos correctamente los secretos, los datos y las operaciones críticas sin construir infraestructura empresarial que todavía no necesitamos.
 
 La prioridad es entregar una aplicación funcional, segura para su contexto y fácil de evolucionar.
+
+### P4 · Alcance de lectura
+Web contrasta el usuario Auth con la sesión controlada y ejecuta fn_budget_read bajo JWT. La función 0079 fn_agent_whatsapp_budget(text,uuid,bigint,date), exclusiva de service_role, exige evento vigente con ámbito, origen verificado y membresía activa del actor vinculado. Solo recibe la cerca del evento y el mes. Resuelve el UUID Auth y el hogar en servidor, establece sub y role durante la lectura canónica y restaura ambos valores, con rollback de la sentencia ante excepción. Se controlan también mes, perspectiva y destino al recibir la respuesta, y vigencia de ejecución antes y después. Sin grants adicionales de tablas.

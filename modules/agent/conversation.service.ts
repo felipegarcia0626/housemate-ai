@@ -1,3 +1,5 @@
+
+import {budgetQuery,expenseNotice} from "./tools/budget.tool";
 import { catalogResult, parseCatalogRequest } from "./category-catalog";
 import { ExpenseDomainError } from "@/modules/expenses/expense.types";
 import { financialToday, financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
@@ -5,6 +7,7 @@ import { createExpenseTool } from "./tools/create-expense.tool";
 import {
   confirmAgentProposal,
   findLatestTerminalProposal,
+  getExpenseProposal,
   getTerminalProposalResult,
   prepareWebPendingProposalSnapshot,
   rejectAgentProposal,
@@ -2648,6 +2651,33 @@ export async function processAgentMessage(
   now: Date = new Date(),
 ): Promise<AgentMessageResult> {
   await assertAgentExecutionCurrent(context);
+  const query = await budgetQuery(context,input.message,now);
+  if (query) {
+    await assertAgentExecutionCurrent(context);
+    return query;
+  }
+  const result = await processConversation(context,input,interpreter,now);
+  if ((result.type === "PROPOSAL_CREATED" || result.type === "PROPOSAL_UPDATED") && result.operationType==="CREATE_EXPENSE") {
+    try {
+      const stored = await getExpenseProposal(context,result.proposalId);
+      if (stored.status==="AWAITING_CONFIRMATION" && !stored.payload.expense.pendingCorrection && stored.version===result.proposalVersion && stored.householdId===context.householdId) {
+        const notice=await expenseNotice(context,stored.payload.expense);
+        if(notice) result.budgetNotice=notice;
+      }
+    } catch {
+      result.budgetNotice="No pude consultar el impacto presupuestal. Puedes continuar con la confirmación.";
+    }
+    await assertAgentExecutionCurrent(context);
+  }
+  return result;
+}
+
+async function processConversation(
+  context: AgentContext,
+  input: AgentMessageInput,
+  interpreter: Interpreter,
+  now: Date,
+): Promise<AgentMessageResult> {
   const message = input.message.trim();
   const catalog = parseCatalogRequest(message);
   if (catalog) return catalogResult(catalog, async type => { await assertAgentExecutionCurrent(context); return getCategoryCatalogTool(context, type); }, context.source === "WEB");

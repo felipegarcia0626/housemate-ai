@@ -1558,3 +1558,20 @@ H0.1.3: las respuestas de confirmación terminal pueden incluir `message` dentro
 ### H0.1.4 — Edición conversacional
 
 Las respuestas PROPOSAL_CREATED y PROPOSAL_UPDATED incluyen proposalVersion (bigint decimal textual), junto con proposalId. El cliente Web puede enviar proposalVersion y presentedProposalId o null. Se utilizan exclusivamente para comprobar la propuesta activa derivada del contexto autenticado. Cuando la versión corregida no corresponde a la presentada, se devuelve PROPOSAL_UPDATED con la propuesta vigente para revisión antes de una nueva confirmación. Los resultados de aclaración de edición conservan CLARIFICATION_REQUIRED y missingFields. Los mensajes de corrección, confirmación repetida y cancelación mantienen los estados y contratos anteriores.
+
+
+### P2 — Presupuestos mensuales (local, requiere 0077)
+
+Ambos métodos requieren sesión, hogar activo y cabecera X-HouseMate-Expected-Household coincidente. Esta última solo evita peticiones de una vista obsoleta. Identidad y hogar proceden del contexto autenticado. Respuestas privadas sin caché.
+
+- GET /api/budgets?period=current o YYYY-MM. Mes calendario de Bogotá. Devuelve 200 {data:{plan,template,canEdit,currentMonth,eligible}}. Plan contiene estado NONE, DRAFT o ACTIVE, versión textual, indicadores, categorías y límites de fn_budget_read. Sin edición se omite la configuración reutilizable mediante template null y eligible vacío. La navegación no materializa meses.
+- POST /api/budgets?period=YYYY-MM o template. JSON {version,config} para reemplazo completo y atómico mediante fn_budget_save. Versiones decimales textuales, "0" solo para crear. Config contiene status DRAFT o ACTIVE para el mes, TEMPLATE para plantilla, method MANUAL con base decimal textual o FREE con base null, saving null o regla {kind,value}, allocations como lista de reglas con category_id. Kind admite FIXED o PERCENT, value decimal textual con punto y hasta dos decimales. Lista vacía elimina límites. Cero conserva el límite.
+- POST mensual con {"version":"0","materialize":true} copia la plantilla vigente a un borrador nuevo. La respuesta de escritura es 200 {data:{id,created,version,status}}. Releer el mes para consultar importes definitivos. Recurso existente al materializar o versión desactualizada exige recarga explícita.
+- Error {error:{code,message}}. 401 sin sesión, 403 sin elegibilidad o permiso, 409 conflicto de contexto, plantilla o versión, 422 entrada inválida o exceso al activar, 500 error interno saneado. El cliente no suministra actor ni propietario. La administración se limita al OWNER activo y al calendario permitido por 0077.
+
+### P3 — Referencias históricas locales
+
+POST /api/budgets?period=YYYY-MM&action=history. Lectura sin caché con la misma sesión y cabecera de contexto de P2. Solo propietario activo. JSON {window: 3 | 6 | 12, excluded: UUID[]} sin campos de identidad. Se usa cuerpo para evitar identificadores en URLs. Excluir un identificador fuera de la población visible no revela su existencia. Respuesta 200 data con start, end, count, months (month, income, expense), mean, median, p25, incomes (id, date, name de categoría si existe, amount) y limits (id, parent_id, name, average, freq, share, weight, variation, pos). Importes decimales como texto y razones porcentuales anulables. Errores y control de hogar de P2. Guardar usa el POST mensual original con versión.
+
+### P4 · Respuestas de Agent
+POST /api/agent conserva su entrada y contexto controlado. READ_RESULT admite operation GET_BUDGET, message textual y data []. PROPOSAL_CREATED y PROPOSAL_UPDATED de gasto admiten budgetNotice opcional, informativa y ajena al payload versionado. No hay nuevo endpoint de escritura.

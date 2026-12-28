@@ -898,10 +898,12 @@ async function runHarness() {
           ],
         };
       }
+      if(agentMode==="budget-read")return {type:"READ_RESULT",operation:"GET_BUDGET",message:"Presupuesto global del mes",data:[]};
       if (agentMode === "proposal-uncategorized-expense") {
         return {
           type: "PROPOSAL_CREATED",
           proposalId,
+          budgetNotice:"Exceso calculado para prueba",
           status: "AWAITING_CONFIRMATION",
           operationType: "CREATE_EXPENSE",
           payload: {
@@ -1529,6 +1531,11 @@ async function runHarness() {
       expected: /Categoría: Sin categoría/,
     },
   ];
+  agentMode="budget-read";
+  const budgetResponse=await route.POST(signedRequest(rawBody(incomingPayload("event-budget-report","Ver presupuesto"))));
+  assert.equal(budgetResponse.status,200);
+  assert.match(JSON.parse(sentMessages.at(-1).init.body).text.body,/Presupuesto global del mes/);
+  console.log("PASS WhatsApp budget query rendering");
   const presentationAgentCallsBefore = agentCalls.length;
   const presentationMessagesBefore = sentMessages.length;
   for (const scenario of uncategorizedProposalScenarios) {
@@ -1539,6 +1546,7 @@ async function runHarness() {
     assert.equal(response.status, 200);
     const visibleText = JSON.parse(sentMessages.at(-1).init.body).text.body;
     assert.match(visibleText, scenario.expected);
+    if(scenario.mode==="proposal-uncategorized-expense")assert.match(visibleText,/Exceso calculado para prueba/);
     if (scenario.expectedAmount)
       assert.match(visibleText, scenario.expectedAmount);
     assert.equal(

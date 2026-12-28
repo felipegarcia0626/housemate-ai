@@ -2166,3 +2166,15 @@ sobrescribirlo. No modifica la política UPDATE, los grants de tabla, la publica
 ni las escrituras de negocio. No se deben editar 0031 o 0037 para reproducir esta
 corrección. La validación manual y sus límites se registran en FINDING-009 de
 `audit_findings.md`.
+
+## P1 — Presupuestos mensuales (0077, candidato exclusivamente local)
+
+La migración incremental 0077_monthly_budgets.sql incorpora tb_budget_plans, con una plantilla opcional y un plan versionado por hogar y mes, y tb_budget_allocations, con una regla y un importe efectivo por plan y categoría de gasto. El hogar individual representa al titular de Mis finanzas. El compartido representa su perspectiva colectiva. Los consumos se recalculan sobre los contratos de 0074; no hay copias operativas ni dependencias de escritura desde el libro financiero.
+
+Contrato SQL, precisión, reglas jerárquicas, permisos, pruebas y evolución: [núcleo mensual P1](monthly-budget-core.md).
+
+### Presupuestos P3
+0078_budget_history.sql añade únicamente la RPC de lectura fn_budget_history sobre el alcance de 0077 y movimientos autorizados. Sin tablas, contadores, cambios de RLS o almacenamiento de exclusiones. Referencias y decisiones en monthly-budget-core.md.
+
+### P4 · Lectura de Agent
+0079_agent_budget.sql añade solo la RPC fn_agent_whatsapp_budget(text,uuid,bigint,date) con retorno JSONB de fn_budget_read. Sin tablas ni cambios en las versiones de propuestas. Ver alcance en security.md.
