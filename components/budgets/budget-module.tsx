@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -365,6 +366,8 @@ function LimitEditor({
   change,
   free,
   amount,
+  error,
+  hint,
   savings = false,
 }: {
   label: string;
@@ -372,6 +375,8 @@ function LimitEditor({
   change: (rule: Rule | null) => void;
   free: boolean;
   amount: bigint | null;
+  error?: string;
+  hint?: string;
   savings?: boolean;
 }) {
   // Unit changes are explicit. Never reinterpret a peso amount as a percentage.
@@ -402,6 +407,8 @@ function LimitEditor({
         <AmountInput
           label={"Valor de " + label}
           value={rule.value}
+          error={error}
+          hint={hint}
           percent={rule.kind === "PERCENT"}
           change={(value) => change({ ...rule, value })}
         />
@@ -451,6 +458,20 @@ function Editor({
 }) {
   const [picker, setPicker] = useState<number | null>(null);
   const lines = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const prefix = useId();
+  const [reviewed, setReviewed] = useState(false);
+  const [visited, setVisited] = useState(new Set<string>());
+  function reviewFields() {
+    setReviewed(true);
+    requestAnimationFrame(() =>
+      form.current
+        ?.querySelector<HTMLElement>(
+          '[aria-invalid="true"]:not(:disabled), [data-invalid="true"]:not(:disabled)',
+        )
+        ?.focus(),
+    );
+  }
   const manualBase = useRef(config.base ?? "");
   function focusRow(index: number, selector: string) {
     requestAnimationFrame(() =>
@@ -472,7 +493,14 @@ function Editor({
   const free = config.method === "FREE";
   const invalid = prev.errors.length > 0;
   return (
-    <form onSubmit={(e) => e.preventDefault()} className="bp-config">
+    <form
+      ref={form}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (invalid && picker === null) reviewFields();
+      }}
+      className="bp-config"
+    >
       <fieldset disabled={busy || conflict} className="bp-edit">
         <legend className="bp-heading">
           {template
@@ -504,6 +532,7 @@ function Editor({
                 Ingreso esperado (COP)
                 <AmountInput
                   label="Ingreso esperado (COP)"
+                  error={prev.issues.find((i) => i.field === "base")?.message}
                   value={config.base ?? ""}
                   change={(base) => update({ ...config, base })}
                 />
@@ -516,6 +545,7 @@ function Editor({
               rule={config.saving}
               change={(saving) => update({ ...config, saving })}
               free={free}
+              error={prev.issues.find((i) => i.field === "saving")?.message}
               amount={prev.saving}
             />
             <p className="muted">
@@ -526,6 +556,7 @@ function Editor({
           <div className="panel bp-preview" aria-live="polite">
             <h3>Vista previa</h3>
             <dl className="bp-values">
+              <Amount label="Ingreso esperado" value={prev.base} />
               <Amount
                 label="Presupuesto asignado"
                 value={invalid ? null : prev.assigned}
@@ -545,16 +576,11 @@ function Editor({
                 asignación antes de activar.
               </p>
             )}
-            {prev.errors.map((error, i) => (
-              <p key={i} className="bp-negative">
-                {error}
+            {invalid && (
+              <p className="muted">
+                Completa o corrige los campos para ver el total.
               </p>
-            ))}
-            {prev.warnings.map((warning, i) => (
-              <p key={i} className="bp-warning">
-                {warning} Puedes continuar.
-              </p>
-            ))}
+            )}
           </div>
         </div>
         <section className="panel bp-limits">
@@ -565,6 +591,12 @@ function Editor({
               type="button"
               disabled={!available || chosen.has("")}
               onClick={() => {
+                setReviewed(false);
+                setVisited((old) => {
+                  const next = new Set(old);
+                  next.delete("");
+                  return next;
+                });
                 focusRow(config.allocations.length, ".bp-select-category");
                 update({
                   ...config,
@@ -602,6 +634,20 @@ function Editor({
                 : item.category_id
                   ? "Categoría no elegible"
                   : "Fila " + (index + 1);
+              const issues = prev.issues.filter((i) => i.row === index);
+              const show =
+                reviewed || visited.has(item.category_id) || !!item.value;
+              const categoryError = issues.find(
+                (i) => i.field === "category" && (show || i.code !== "missing"),
+              );
+              const helpId = prefix + "-category-" + index;
+              const parentId = category?.parent_id;
+              const parentWarning =
+                parentId &&
+                prev.limits.has(item.category_id) &&
+                prev.issues.some(
+                  (i) => i.code === "hierarchy" && i.categoryId === parentId,
+                );
               const replace = (rule: Rule | null) => {
                 const allocations = config.allocations.slice();
                 if (rule)
@@ -615,23 +661,70 @@ function Editor({
               return (
                 <div
                   key={item.category_id || "pending"}
+                  onBlur={(event) => {
+                    if (event.target instanceof HTMLInputElement && !item.value)
+                      setVisited((old) => new Set(old).add(item.category_id));
+                  }}
                   className="bp-line"
                   role="group"
                   aria-label={name}
                 >
-                  <button
-                    type="button"
-                    aria-haspopup="dialog"
-                    aria-label={"Categoría de " + name}
-                    className="bp-select-category"
-                    onClick={() => setPicker(index)}
-                  >
-                    <span>{category ? name : "Elegir categoría"}</span>
-                    <span aria-hidden="true">⌄</span>
-                  </button>
+                  <div className="bp-category-control">
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={"Categoría de " + name}
+                      data-invalid={!!categoryError}
+                      aria-describedby={categoryError ? helpId : undefined}
+                      className="bp-select-category"
+                      onClick={() => setPicker(index)}
+                    >
+                      <span>{category ? name : "Elegir categoría"}</span>
+                      <svg
+                        className="bp-chevron"
+                        aria-hidden="true"
+                        width="18"
+                        height="18"
+                        viewBox="0 0 20 20"
+                        fill="none"
+                      >
+                        <path
+                          d="M5 7.5 10 12.5 15 7.5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                    {categoryError && (
+                      <small
+                        id={helpId}
+                        className="bp-category-error bp-negative"
+                      >
+                        {categoryError.message}
+                      </small>
+                    )}
+                  </div>
                   <LimitEditor
                     label={name}
                     rule={item}
+                    error={
+                      show
+                        ? issues.find(
+                            (i) =>
+                              i.field === "value" && i.severity === "error",
+                          )?.message
+                        : undefined
+                    }
+                    hint={
+                      issues.find((i) => i.severity === "warning")?.message ??
+                      (parentWarning
+                        ? "La suma supera el límite de " +
+                          names.get(parentId) +
+                          "."
+                        : undefined)
+                    }
                     change={replace}
                     free={free}
                     amount={prev.limits.get(item.category_id) ?? null}
@@ -680,6 +773,15 @@ function Editor({
               ? "Solo afecta futuras copias de la plantilla. Los meses existentes conservan sus límites."
               : "Solo cambia este mes. La plantilla permanece independiente."}
           </p>
+          {invalid && (
+            <button
+              type="button"
+              className="secondary-control"
+              onClick={reviewFields}
+            >
+              Revisar campos pendientes
+            </button>
+          )}
           {dirty && (
             <button type="button" className="secondary-control" onClick={reset}>
               Descartar cambios

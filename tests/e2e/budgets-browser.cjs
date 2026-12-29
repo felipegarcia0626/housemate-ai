@@ -9,6 +9,7 @@ const rows = [
   [74, "Mercado", 71, null, 200000, "UNBUDGETED"],
   [75, "Restaurantes", 71, null, 90000, "UNBUDGETED"],
   [76, "Mecato", 71, null, 25000, "UNBUDGETED"],
+  [77, "Mercados y compras de la semana para el hogar", 71, null, 0, "UNBUDGETED"],
   [80, "Transporte", null, 400000, 320000, "NEAR_LIMIT"],
   [81, "Ocio", null, null, 20000, "UNBUDGETED"],
   [82, "Alcohol", 81, 200000, 20000, "AVAILABLE"],
@@ -305,6 +306,12 @@ module.exports = function registerBudgetTests(install) {
     const extra=page.locator(".bp-line").last()
     await expect(button("Guardar borrador")).toBeDisabled()
     await expect(extra).toContainText("Pendiente")
+    await expect(extra.locator("[aria-invalid=true]")).toHaveCount(0)
+    await button("Revisar campos pendientes").click()
+    await expect(extra.locator(".bp-select-category")).toBeFocused()
+    await expect(extra.locator(".bp-select-category")).toHaveAccessibleDescription(/Selecciona una categoría/)
+    await expect(extra.locator("input")).toHaveAccessibleDescription(/valor positivo/i)
+    await expect(page.locator(".bp-preview small.bp-negative")).toHaveCount(0)
     await expect(button("+ Añadir límite")).toBeDisabled()
     await extra.locator("input").fill("0")
     await expect(button("Guardar borrador")).toBeDisabled()
@@ -385,14 +392,58 @@ module.exports = function registerBudgetTests(install) {
     await expect(mobileRow.getByRole("button",{name:/^Quitar/})).toBeVisible()
     expect(await mobileRow.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
     await page.getByLabel("Valor de Alimentación → Domicilios").fill("900000");
-    await expect(preview).toContainText("superan");
+    await expect(preview).not.toContainText("superan");
+    await expect(page.getByLabel("Valor de Alimentación",{exact:true})).toHaveAccessibleDescription(/supera/)
+    await expect(page.getByLabel("Valor de Alimentación → Domicilios")).toHaveAccessibleDescription(/supera/)
+    await expect(button("Guardar borrador")).toBeEnabled()
+    for(const width of [375,750,1280]){
+      await page.setViewportSize({width,height:850})
+      for(const toggle of await page.locator(".bp-select-category").all()){
+        const offset = await toggle.evaluate(el=>{
+          const box=el.getBoundingClientRect(),icon=el.querySelector("svg").getBoundingClientRect()
+          return [Math.abs((box.top+box.bottom-icon.top-icon.bottom)/2),box.right-icon.right]
+        })
+        expect(offset[0]).toBeLessThan(1)
+        expect(offset[1]).toBeLessThan(18)
+      }
+      await page.locator(".bp-lines").evaluate(el=>el.scrollIntoView({block:"start"}))
+      await page.screenshot({path:info.outputPath("limites-"+width+".png"),style:"nextjs-portal{visibility:hidden}"})
+    }
+    await button("+ Añadir límite").click()
+    const longRow=page.locator(".bp-line").last()
+    await longRow.locator(".bp-select-category").click()
+    await picker.getByRole("button",{name:/^Mercados y compras/}).click()
+    await longRow.locator("input").fill("0")
+    for(const width of [375,750,1280]){
+      await page.setViewportSize({width,height:850})
+      await longRow.scrollIntoViewIfNeeded()
+      const toggle=longRow.locator(".bp-select-category")
+      const box=await toggle.boundingBox()
+      const icon=await toggle.locator("svg").boundingBox()
+      if(width===375) expect(box.height).toBeGreaterThan(48)
+      expect(Math.abs(box.y+box.height/2-icon.y-icon.height/2)).toBeLessThan(1)
+      await longRow.screenshot({path:info.outputPath("ruta-"+width+".png")})
+    }
+    await longRow.locator(".bp-remove").click()
+    await base.fill("")
+    await expect(base).toHaveAccessibleDescription(/ingreso esperado/)
+    await page.getByLabel("Valor de ahorro").fill("101")
+    await expect(page.getByLabel("Valor de ahorro")).toHaveAttribute("aria-invalid","true")
+    await base.fill("4000000")
+    await expect(page.getByLabel("Valor de ahorro")).toHaveAccessibleDescription(/100%/)
+    await page.getByLabel("Valor de ahorro").fill("15")
+    await page.getByLabel("Valor de Alimentación",{exact:true}).fill("101")
+    await expect(page.getByLabel("Valor de Alimentación",{exact:true})).toHaveAccessibleDescription(/100%/)
+    await expect(preview).not.toContainText("100%")
+    await page.getByLabel("Valor de Alimentación",{exact:true}).fill("20")
     await page.getByLabel("Valor de Alimentación → Domicilios").fill("150.000,05");
     await base.fill("100000");
     await expect(button("Activar presupuesto")).toBeDisabled();
     await expect(button("Guardar borrador")).toBeEnabled();
     await base.fill("4000000");
     await page.getByLabel("Base presupuestal").selectOption("FREE");
-    await expect(preview).toContainText(/porcentajes/);
+    await expect(preview).not.toContainText(/porcentajes/);
+    await expect(page.getByLabel("Valor de Alimentación",{exact:true})).toHaveAccessibleDescription(/porcentajes/)
     await expect(button("Guardar borrador")).toBeDisabled();
     await page.getByLabel("Base presupuestal").selectOption("MANUAL");
     await base.fill("4000000");

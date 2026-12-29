@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { BudgetModule } from "@/components/budgets/budget-module";
+import { AgentBudgetMessage } from "@/components/agent-budget-message";
 import { AgentCategoryCatalog } from "@/components/agent-category-catalog";
 import type { AgentCategoryCatalogGroup } from "@/modules/agent/agent.types";
 import { DetailEye, MovementDetailDialog } from "@/components/movement-detail-dialog";
@@ -2453,12 +2454,12 @@ function HomePageContent() {
 
   function presentAgentResult(result: AgentResult): string {
     if (result.type === "CONFIRMED" && result.message) return result.message;
-    const impact = result.budgetNotice ? result.budgetNotice+"\n" : "";
+
     const destination = result.destinationHousehold ? `Destino: ${result.destinationHousehold}\n` : "";
     if (result.type === "PROPOSAL_CREATED")
-      return destination + impact + presentCreatedProposal(result);
+      return destination + presentCreatedProposal(result);
     if (result.type === "PROPOSAL_UPDATED")
-      return destination + impact + presentUpdatedProposal(result);
+      return destination + presentUpdatedProposal(result);
     if (result.type !== "READ_RESULT") return destination + describeAgentResult(result);
     if (result.operation === "GET_BUDGET") return result.message ?? "Presupuesto no disponible.";
     if (result.operation === "GET_PERSONAL_FINANCES") return result.message ?? "No pude completar la consulta personal.";
@@ -4933,7 +4934,12 @@ function HomePageContent() {
                       : "Estado actualizado"}
                 </span>
               </div>
-              {agentResult.operation === "GET_CATEGORIES" && Array.isArray(agentResult.categoryCatalog) ? (
+              {(agentResult.type === "PROPOSAL_CREATED" || agentResult.type === "PROPOSAL_UPDATED") && agentResult.budgetNotice && (
+                <AgentBudgetMessage message={agentResult.budgetNotice} />
+              )}
+              {agentResult.operation === "GET_BUDGET" ? (
+                <AgentBudgetMessage message={presentAgentResult(agentResult)} />
+              ) : agentResult.operation === "GET_CATEGORIES" && Array.isArray(agentResult.categoryCatalog) ? (
                 <AgentCategoryCatalog key={catalogResponseNumber} groups={agentResult.categoryCatalog} />
               ) : <p style={{ whiteSpace: "pre-line" }}>
                 {presentAgentResult(agentResult).split(/(\*\*(?:👥 ¿Cómo quieres distribuir el gasto\?|Integrantes del hogar:|Puedes responder:|Distribución seleccionada:)\*\*)/).map((part, index) =>

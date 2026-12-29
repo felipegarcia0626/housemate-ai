@@ -373,6 +373,33 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 
   });
 }
 
+test("P5.1.1 formato de presupuestos Web", async ({ context, page, baseURL }, info) => {
+  await install({context,baseURL},info);
+  await context.route("**/api/agent",route=>{
+  if(route.request().postDataJSON().message==="Preparar gasto") return route.fulfill({json:{data:{type:"PROPOSAL_CREATED",proposalId:"69000000-0000-4000-8000-000000000009",proposalVersion:"2",operationType:"CREATE_EXPENSE",message:"Propuesta pendiente",budgetNotice:"**⚠️ Impacto presupuestal**\n2026-12 · Estimación actual\n\n**Límite alcanzado**\nAlimentación\n• Actual → proyectado: $100.000 → $150.000"}}});
+  return route.fulfill({json:{data:{type:"READ_RESULT",operation:"GET_BUDGET",data:[],message:"**Presupuestos excedidos**\nMis finanzas · 2026-12 · Activo\n\nLímites en este estado: 1\n\n**Alimentación → Domicilios**\nExcedido\n• Presupuesto: $150.000\n• Gastado: $180.000\n• Consumo: 120%\n• Exceso: $30.000"}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Agente IA"}).click();
+  await page.getByRole("textbox",{name:"Mensaje"}).fill("¿En qué categorías estoy excedido?");
+  await page.getByRole("button",{name:"Enviar"}).click();
+  const reply=page.locator(".agent-budget");
+  await expect(reply.locator("strong")).toHaveCount(2);
+  await expect(reply.getByRole("progressbar")).toBeVisible();
+  await expect(reply).toContainText("120%");
+  for(const width of [1280,375]){
+    await page.setViewportSize({width,height:830});
+    await reply.scrollIntoViewIfNeeded();
+    expect(await reply.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath("agent-"+width+".png"),style:"nextjs-portal{visibility:hidden}"});
+  }
+  await page.getByRole("textbox",{name:"Mensaje"}).fill("Preparar gasto");
+  await page.getByRole("button",{name:"Enviar"}).click();
+  await expect(reply.locator("strong").first()).toHaveText("⚠️ Impacto presupuestal");
+  await expect(page.getByText("Propuesta pendiente",{exact:true})).toBeVisible();
+  await expect(reply).toHaveCount(1);
+});
+
 test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente", async ({ context, page, baseURL }, testInfo) => {
   const state = await install({ context, baseURL }, testInfo);
   const groups = [

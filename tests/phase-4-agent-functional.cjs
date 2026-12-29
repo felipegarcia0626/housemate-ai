@@ -1653,6 +1653,10 @@ async function main() {
       }
       for(const message of ["¿En qué categorías estoy excedido?","¿En qué categorías estoy excedida este mes?","¿Qué límites del presupuesto superé?","¿En qué categorías me estoy excediendo?"]){
         const result=await query(message,/Vivienda/)
+        const marker=source==="WEB"?"**":"*"
+        assert.ok(result.startsWith(marker+"Presupuestos excedidos"+marker+"\n"))
+        assert.ok(result.includes(marker+"Vivienda"+marker+"\n"))
+        assert.match(result,/• Presupuesto: \$0\n• Gastado: \$1\n• Exceso: \$1/)
         assert.match(result,/Transporte/)
         assert.doesNotMatch(result,/Domicilios|Alimentación|Arte|Ropa|Viajes|Mercado|Salud|sin presupuesto/)
       }
@@ -1691,6 +1695,9 @@ async function main() {
       assert.equal(observed,"2025-02")
       assert.match(await impact(30000),/alcanzado/)
       assert.match(await impact(31000),/Exceso/)
+      const mark=source==="WEB"?"**":"*"
+      assert.ok((await impact(31000)).startsWith(mark+"⚠️ Impacto presupuestal"+mark))
+      assert.ok((await query("¿Cómo voy con mi presupuesto?",/Consumo: 70%/)).includes(mark+"Resumen presupuestal"+mark))
       assert.match(await tool.expenseNotice(ctx,{totalAmount:1,expenseDate:"2025-01-01",categoryId:"d"}),/Exceso/)
       status="DRAFT"
       assert.equal(await impact(31000),"")

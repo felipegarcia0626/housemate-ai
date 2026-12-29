@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { BudgetCategory } from "@/modules/budgets/budget.contract";
 import { normalizeCategoryName } from "@/modules/categories/category.types";
 
@@ -13,13 +13,18 @@ export function AmountInput({
   label,
   value,
   change,
+  error,
+  hint,
   percent = false,
 }: {
   label: string;
   value: string;
   change: (raw: string) => void;
   percent?: boolean;
+  error?: string;
+  hint?: string;
 }) {
+  const help = useId();
   const input = useRef<HTMLInputElement>(null);
   const position = useRef<number | null>(null);
   const [invalid, setInvalid] = useState(false);
@@ -44,7 +49,8 @@ export function AmountInput({
           autoComplete="off"
           placeholder="0,00"
           value={display}
-          aria-invalid={invalid}
+          aria-invalid={invalid || !!error}
+          aria-describedby={invalid || error || hint ? help : undefined}
           onKeyDown={(e) => {
             const field = e.currentTarget;
             const start = field.selectionStart;
@@ -113,9 +119,15 @@ export function AmountInput({
           }}
         />
       </div>
-      {invalid && (
-        <small className="bp-negative" role="alert">
-          Entrada rechazada. Usa hasta dos decimales.
+      {(invalid || error || hint) && (
+        <small
+          id={help}
+          className={invalid || error ? "bp-negative" : "bp-warning"}
+          aria-live="polite"
+        >
+          {invalid
+            ? "Entrada rechazada. Usa hasta dos decimales."
+            : error || hint}
         </small>
       )}
     </div>

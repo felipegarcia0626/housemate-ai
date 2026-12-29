@@ -94,11 +94,20 @@ function applicable(plan: BudgetPlan, c?: BudgetCategory) {
   );
 }
 function remaining(n: bigint) {
-  return n < BigInt(0) ? "Exceso " + cop(-n) : "Disponible " + cop(n);
+  return n < BigInt(0) ? "Exceso: " + cop(-n) : "Disponible: " + cop(n);
+}
+// Only the tool supplies emphasis. Names from the catalog remain plain text.
+function heading(label: string) {
+  return "**" + label.replace(/[\r\n*_~`]/g, " ").trim() + "**";
+}
+function channelText(ctx: AgentContext, body: string) {
+  return ctx.source === "WHATSAPP"
+    ? body.replace(/^\*\*([^*\n]+)\*\*$/gm, "*$1*")
+    : body;
 }
 function line(label: string, l: BudgetMetrics) {
   if (l.limit === null)
-    return label + ": sin límite propio · gasto " + cop(l.spent);
+    return heading(label) + "\nSin límite propio · Gasto: " + cop(l.spent);
   const state = {
     EXCEEDED: "Excedido",
     REACHED: "Alcanzado",
@@ -106,18 +115,26 @@ function line(label: string, l: BudgetMetrics) {
     AVAILABLE: "Disponible",
     UNBUDGETED: "Sin límite",
   }[l.state ?? "UNBUDGETED"];
-  return (
-    label +
-    " · " +
-    state +
-    "\nLímite " +
-    cop(l.limit) +
-    " · gasto " +
-    cop(l.spent) +
-    " · " +
-    remaining(cents(l.limit)! - cents(l.spent)!) +
-    (l.used_percent === null ? "" : " · " + l.used_percent + "%")
-  );
+  return [
+    heading(label),
+    state,
+    "• Presupuesto: " + cop(l.limit),
+    "• Gastado: " + cop(l.spent),
+    ...(l.used_percent === null
+      ? []
+      : ["• Consumo: " + l.used_percent.replace(".", ",") + "%"]),
+    "• " + remaining(cents(l.limit)! - cents(l.spent)!),
+  ].join("\n");
+}
+function formatReport(body: string, context: string) {
+  const boundary = body.indexOf("\n\n");
+  return body.startsWith("**") && boundary > 0
+    ? body.slice(0, boundary) +
+        "\n" +
+        context +
+        "\n\n" +
+        body.slice(boundary + 2)
+    : context + "\n\n" + body;
 }
 function project(
   plan: BudgetPlan,
@@ -128,7 +145,7 @@ function project(
   const levels = applicable(plan, c);
   const lines: string[] = [];
   if (!warning) {
-    lines.push("Importe simulado " + cop(delta));
+    lines.push("Importe simulado: " + cop(delta));
     if (!levels.length)
       lines.push("Sin límite aplicable. El gasto quedaría sin cobertura.");
   }
@@ -147,14 +164,14 @@ function project(
             ? "Próximo al límite"
             : "Dentro del límite";
     const detail =
-      label +
-      " · actual → proyectado: " +
+      label.replace(/[\r\n*_~`]/g, " ") +
+      "\n• Actual → proyectado: " +
       cop(spent) +
       " → " +
       cop(after) +
-      " de " +
+      "\n• Límite: " +
       cop(cap) +
-      " · " +
+      "\n• " +
       remaining(cap - after);
     groups.set(state, [...(groups.get(state) ?? []), detail]);
   }
@@ -172,16 +189,17 @@ function project(
     const before = cents(plan.global.spent)!;
     const projected = before + (levels.length ? delta : BigInt(0));
     lines.push(
-      "Consumo global cubierto " +
+      "Consumo global cubierto (actual → proyectado)\n" +
         cop(before) +
         " → " +
         cop(projected) +
-        " · " +
+        "\n" +
         remaining(cents(plan.global.limit)! - projected),
     );
   }
-  for (const [title, details] of groups) lines.push(title, ...details);
-  return lines.join("\n");
+  for (const [title, details] of groups)
+    lines.push(heading(title), details.join("\n\n"));
+  return lines.join("\n\n");
 }
 // Keep general expense queries with thresholds in the existing financial flow.
 const exceededQuestion =
@@ -293,6 +311,8 @@ function render(
         return "¿Qué porcentaje te corresponde?";
     }
     return (
+      heading("Simulación de gasto") +
+      "\n\n" +
       (personal ? "Cuota personal" : "Gasto colectivo") +
       " · " +
       path(plan, category) +
@@ -308,15 +328,19 @@ function render(
     const list = [describe(category)];
     if (category.parent_id && category.limit === null) {
       const parent = applicable(plan, category)[0];
-      if (parent) list.push("Consume el límite de " + describe(parent));
+      if (parent)
+        list.push(
+          "Consume el límite de la categoría principal:\n" + describe(parent),
+        );
     }
     return [
+      heading("Presupuesto por categoría"),
       ...list,
       ...alerts
         .filter((l) => l.parent_id === category.id)
         .slice(0, 8)
         .map(describe),
-    ].join("\n");
+    ].join("\n\n");
   }
   if (/sin asignar|sin asignacion/.test(s))
     return "Ingreso sin asignar tras límites y ahorro: " + cop(plan.unassigned);
@@ -325,7 +349,11 @@ function render(
       "Ahorro planificado: " + cop(plan.planned_saving) + " (meta del mes)."
     );
   if (uncoveredQuestion.test(s))
-    return "Gasto sin presupuesto: " + cop(plan.uncovered);
+    return (
+      heading("Gastos sin cobertura") +
+      "\n\nGasto sin presupuesto: " +
+      cop(plan.uncovered)
+    );
   if (/exced|superad|supere|sobrepas|proxim|alcanzad|cerca/.test(s)) {
     const requested = /proxim|cerca/.test(s)
       ? "NEAR_LIMIT"
@@ -336,37 +364,52 @@ function render(
     const list = alerts.filter(
       (c) => c.state === requested && c.limit !== null && c.spent !== null,
     );
-    return (
-      list.slice(0, 10).map(describe).join("\n") +
-        (list.length > 10
-          ? "\nHay " +
-            (list.length - 10) +
-            " más. Consulta Categorías en Presupuestos."
-          : "") ||
-      (requested === "EXCEEDED"
+    const title = {
+      EXCEEDED: "Presupuestos excedidos",
+      NEAR_LIMIT: "Presupuestos próximos al límite",
+      REACHED: "Límites alcanzados",
+    }[requested];
+    const body = list.length
+      ? [
+          list.length === 1 ? "1 límite" : list.length + " límites",
+          ...list.slice(0, 10).map(describe),
+          ...(list.length > 10
+            ? [
+                "Hay " +
+                  (list.length - 10) +
+                  " más. Consulta Categorías en Presupuestos.",
+              ]
+            : []),
+        ].join("\n\n")
+      : requested === "EXCEEDED"
         ? "No hay límites excedidos en este periodo."
-        : "No hay categorías en ese estado.")
-    );
+        : "No hay categorías en ese estado.";
+    return heading(title) + "\n\n" + body;
   }
   return [
-    "Ingreso esperado " +
-      cop(plan.expected_income) +
-      " · real " +
-      cop(plan.actual_income),
-    "Asignado " +
-      cop(plan.assigned) +
-      " · ingreso sin asignar " +
-      cop(plan.unassigned),
-    "Gasto real " +
-      cop(plan.actual_expense) +
-      " · cubierto " +
-      cop(plan.covered) +
-      " · sin presupuesto " +
-      cop(plan.uncovered),
-    "Ahorro planificado " + cop(plan.planned_saving),
+    heading("Resumen presupuestal"),
     line("Presupuesto global", plan.global),
-    ...alerts.slice(0, 3).map(describe),
-  ].join("\n");
+    [
+      heading("Planificación"),
+      "• Ingreso esperado: " + cop(plan.expected_income),
+      "• Asignado: " + cop(plan.assigned),
+      "• Ahorro planificado: " + cop(plan.planned_saving),
+      "• Ingreso sin asignar: " + cop(plan.unassigned),
+    ].join("\n"),
+    [
+      heading("Ejecución"),
+      "• Ingreso real: " + cop(plan.actual_income),
+      "• Gasto real: " + cop(plan.actual_expense),
+      "• Cubierto: " + cop(plan.covered),
+      "• Sin presupuesto: " + cop(plan.uncovered),
+    ].join("\n"),
+    ...(alerts.length
+      ? [
+          heading("Límites que requieren atención"),
+          ...alerts.slice(0, 3).map(describe),
+        ]
+      : []),
+  ].join("\n\n");
 }
 export async function budgetQuery(
   ctx: AgentContext,
@@ -432,15 +475,19 @@ export async function budgetQuery(
   try {
     const plan = await readAgentBudget(ctx, month);
     return reply(
-      (ctx.personal
-        ? "Mis finanzas"
-        : "Hogar colectivo " + (ctx.householdName ?? "activo")) +
-        " · " +
-        month +
-        " · " +
-        (plan.status === "ACTIVE" ? "Activo" : "Sin activar") +
-        "\n" +
-        render(plan, s, simulation, !!ctx.personal),
+      channelText(
+        ctx,
+        formatReport(
+          render(plan, s, simulation, !!ctx.personal),
+          (ctx.personal
+            ? "Mis finanzas"
+            : "Hogar colectivo " + (ctx.householdName ?? "activo")) +
+            " · " +
+            month +
+            " · " +
+            (plan.status === "ACTIVE" ? "Activo" : "Sin activar"),
+        ),
+      ),
     );
   } catch {
     return reply(
@@ -473,6 +520,14 @@ export async function expenseNotice(
   if (!delta || delta < BigInt(0)) throw Error("Invalid expense");
   const warning = project(plan, category, delta, true);
   return warning
-    ? "⚠️ Presupuesto " + month + " · estimación actual\n" + warning
+    ? channelText(
+        ctx,
+        heading("⚠️ Impacto presupuestal") +
+          "\n" +
+          month +
+          " · Estimación actual\n\n" +
+          warning +
+          "\n",
+      )
     : "";
 }
