@@ -88,6 +88,16 @@ export function previewBudget(
   const parents = new Map<string, bigint>();
   let assigned = BigInt(0);
   for (const item of config.allocations) {
+    if (!item.category_id) {
+      errors.push(
+        "Selecciona una categoría en cada fila nueva o quita la fila.",
+      );
+      continue;
+    }
+    if (limits.has(item.category_id)) {
+      errors.push("Hay un límite duplicado. Elige otra categoría.");
+      continue;
+    }
     const category = catalog.get(item.category_id);
     if (!category || !allowed.has(item.category_id))
       errors.push(

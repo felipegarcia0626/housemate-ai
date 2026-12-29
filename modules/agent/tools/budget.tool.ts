@@ -183,6 +183,11 @@ function project(
   for (const [title, details] of groups) lines.push(title, ...details);
   return lines.join("\n");
 }
+// Keep general expense queries with thresholds in the existing financial flow.
+const exceededQuestion =
+  /\bcategorias?\b.*\b(?:excedid[oa]s?|excediendo|sobrepasad[oa]s?|pasad[oa]s? del presupuesto)\b/;
+const uncoveredQuestion = /\bsin (?:presupuesto|cobertura)\b/;
+
 function render(
   plan: BudgetPlan,
   s: string,
@@ -319,15 +324,17 @@ function render(
     return (
       "Ahorro planificado: " + cop(plan.planned_saving) + " (meta del mes)."
     );
-  if (/sin (?:presupuesto|cobertura)/.test(s))
+  if (uncoveredQuestion.test(s))
     return "Gasto sin presupuesto: " + cop(plan.uncovered);
-  if (/exced|superad|proxim|alcanzad|cerca/.test(s)) {
-    const list = alerts.filter((c) =>
-      /proxim|cerca/.test(s)
-        ? c.state === "NEAR_LIMIT"
-        : /alcanzad/.test(s)
-          ? c.state === "REACHED"
-          : c.state === "EXCEEDED",
+  if (/exced|superad|supere|sobrepas|proxim|alcanzad|cerca/.test(s)) {
+    const requested = /proxim|cerca/.test(s)
+      ? "NEAR_LIMIT"
+      : /alcanzad/.test(s)
+        ? "REACHED"
+        : "EXCEEDED";
+    // 0077 classifies exact amounts before rounding. A zero limit is still assigned.
+    const list = alerts.filter(
+      (c) => c.state === requested && c.limit !== null && c.spent !== null,
     );
     return (
       list.slice(0, 10).map(describe).join("\n") +
@@ -335,7 +342,10 @@ function render(
           ? "\nHay " +
             (list.length - 10) +
             " más. Consulta Categorías en Presupuestos."
-          : "") || "No hay categorías en ese estado."
+          : "") ||
+      (requested === "EXCEEDED"
+        ? "No hay límites excedidos en este periodo."
+        : "No hay categorías en ese estado.")
     );
   }
   return [
@@ -381,7 +391,9 @@ export async function budgetQuery(
     return null;
   if (
     !simulation &&
-    !/\b(?:presupuestos?|presupuestado|planeado ahorrar|planee ahorrar|planeaba ahorrar|ahorro previsto|ahorro planificado|categorias.*excediendo|limites?|me estoy excediendo|cuanto me queda (?:disponible|para)|sin asignar|sin cobertura)\b/.test(
+    !exceededQuestion.test(s) &&
+    !uncoveredQuestion.test(s) &&
+    !/\b(?:presupuestos?|presupuestado|planeado ahorrar|planee ahorrar|planeaba ahorrar|ahorro previsto|ahorro planificado|limites?|me estoy excediendo|cuanto me queda (?:disponible|para)|sin asignar)\b/.test(
       s,
     )
   )

@@ -175,6 +175,16 @@ module.exports = function registerBudgetTests(install) {
       const v = String(Number(body.version) + 1);
       const status = body.materialize ? "DRAFT" : body.config.status;
       const plan = sample(h, d === "template" ? null : d, status, v);
+      // Preserve the submitted rule and raw decimal precision across the GET after save.
+      if(body.config){
+        for(const category of plan.categories){
+          const allocation=body.config.allocations.find(rule=>rule.category_id===category.id)
+          if(allocation){
+            category.kind=allocation.kind
+            category.value=allocation.value
+          }
+        }
+      }
       if (d === "template") template = plan;
       else plans.set(h + d, plan);
       return route.fulfill({
@@ -254,15 +264,79 @@ module.exports = function registerBudgetTests(install) {
     await expect(page.locator(".bp-rule").first()).toContainText("0,01");
     await base.fill("4000000");
     await page.getByLabel("Valor de ahorro").fill("15");
+    const picker=page.getByRole("dialog",{name:"Categorías de gasto"})
     const add = async (n, kind, value) => {
-      await page.getByLabel("Categoría de gasto").selectOption(seedId(n));
       await button("+ Añadir límite").click();
-      const rule = page.locator(".bp-line").last();
-      await rule.locator("select").selectOption(kind);
-      await rule.locator("input").fill(value);
+      const row = page.locator(".bp-line").last();
+      await row.locator(".bp-select-category").click();
+      const name=rows.find(r=>r[0]===n)[1]
+      await picker.getByRole("button",{name:new RegExp("^"+name+" ")}).click()
+      await row.locator("select").selectOption(kind);
+      await row.locator("input").fill(value);
     };
+    await expect(base).toHaveValue("4.000.000")
+    await base.fill("150000")
+    await expect(base).toHaveValue("150.000")
+    await base.fill("1200000,05")
+    await expect(base).toHaveValue("1.200.000,05")
+    await base.fill("10000000")
+    await expect(base).toHaveValue("10.000.000")
+    await base.fill("")
+    await base.pressSequentially("150000")
+    await expect(base).toHaveValue("150.000")
+    // Delete the digit next to a grouping mark and keep the caret in the middle.
+    await base.press("Home")
+    await base.press("ArrowRight")
+    await base.press("ArrowRight")
+    await base.press("ArrowRight")
+    await base.press("Delete")
+    await expect(base).toHaveValue("15.000")
+    await base.press("7")
+    await expect(base).toHaveValue("150.700")
+    await base.clear()
+    await base.pressSequentially("4000000")
+    await expect(base).toHaveValue("4.000.000")
+    await page.getByLabel("Método de ahorro").selectOption("FIXED")
+    await page.getByLabel("Valor de ahorro").fill("$ 150.000,08")
+    await expect(page.getByLabel("Valor de ahorro")).toHaveValue("150.000,08")
+    await page.getByLabel("Método de ahorro").selectOption("PERCENT")
+    await expect(page.getByLabel("Valor de ahorro")).toHaveValue("15")
+    await button("+ Añadir límite").click()
+    const extra=page.locator(".bp-line").last()
+    await expect(button("Guardar borrador")).toBeDisabled()
+    await expect(extra).toContainText("Pendiente")
+    await expect(button("+ Añadir límite")).toBeDisabled()
+    await extra.locator("input").fill("0")
+    await expect(button("Guardar borrador")).toBeDisabled()
+    await extra.locator(".bp-select-category").click()
+    const search=picker.getByRole("searchbox")
+    await expect(search).toBeFocused()
+    const sorted=async(selector)=>{const items=await picker.locator(selector+" span").allTextContents();expect(items.length).toBeGreaterThan(1);expect(items).toEqual([...items].sort((a,b)=>a.localeCompare(b,"es-CO")))}
+    await sorted(".bp-macro-pick")
+    await sorted("section:first-child .bp-micro-pick")
+    await search.fill("ALIMENTACION")
+    await expect(picker.locator(".bp-macro-pick")).toHaveCount(1)
+    await search.fill("alimentacion / CAFETERIAS")
+    await expect(picker.locator(".bp-micro-pick")).toHaveCount(1)
+    await picker.getByLabel("Filtrar por macro").selectOption(seedId(81))
+    await expect(picker.getByRole("status")).toContainText("Sin resultados")
+    await search.clear()
+    await expect(picker.locator(".bp-macro-pick")).toHaveCount(1)
+    await expect(picker.locator(".bp-micro-pick")).toHaveCount(2)
+    await page.keyboard.press("Escape")
+    await extra.locator(".bp-remove").click()
     await add(71, "PERCENT", "20");
     await add(72, "FIXED", "150000");
+    await expect(extra.locator("input")).toHaveValue("150.000")
+    await extra.locator("input").fill("150.000,05")
+    await extra.locator("select").selectOption("PERCENT")
+    await expect(extra.locator("input")).toHaveValue("")
+    await expect(button("Guardar borrador")).toBeDisabled()
+    await extra.locator("input").fill("3,75")
+    await expect(extra.locator(".bp-effective")).toContainText("150.000")
+    await extra.locator("select").selectOption("FIXED")
+    await expect(extra.locator("input")).toHaveValue("150.000,05")
+    await extra.locator("input").fill("150000")
     await add(73, "FIXED", "100000");
     await add(80, "FIXED", "400000");
     await add(82, "FIXED", "200000");
@@ -288,11 +362,31 @@ module.exports = function registerBudgetTests(install) {
       .selectOption("PERCENT");
     await page.getByLabel("Valor de Alimentación", { exact: true }).fill("20");
     await shot("configuracion", 1280);
+    await expect(page.getByRole("group",{name:"Alimentación",exact:true}).locator(".bp-effective")).toContainText("800.000")
+    await page.getByRole("group",{name:"Transporte",exact:true}).locator(".bp-select-category").click()
+    await expect(picker.getByRole("button",{name:/Alimentación.*Ya asignada/})).toBeDisabled()
+    await shot("selector-escritorio",1280)
+    await shot("selector-movil",375)
+    expect(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    await picker.getByRole("button",{name:"Cerrar"}).click()
+    const transport=page.getByRole("group",{name:"Transporte",exact:true})
+    await transport.locator(".bp-select-category").click()
+    await picker.getByRole("button",{name:/^Ocio Macro/}).click()
+    const leisure=page.getByRole("group",{name:"Ocio",exact:true})
+    await expect(leisure.locator("input")).toHaveValue("400.000")
+    await leisure.locator(".bp-select-category").click()
+    await picker.getByRole("button",{name:/^Transporte Macro/}).click()
+    await expect(transport.locator("input")).toHaveValue("400.000")
+    await page.locator(".bp-line").first().scrollIntoViewIfNeeded()
     await shot("configuracion-tablet", 750);
     await shot("configuracion-movil", 375);
+    const mobileRow=page.locator(".bp-line").first()
+    await expect(mobileRow.locator("input")).toHaveValue("150.000")
+    await expect(mobileRow.getByRole("button",{name:/^Quitar/})).toBeVisible()
+    expect(await mobileRow.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
     await page.getByLabel("Valor de Alimentación → Domicilios").fill("900000");
     await expect(preview).toContainText("superan");
-    await page.getByLabel("Valor de Alimentación → Domicilios").fill("150000");
+    await page.getByLabel("Valor de Alimentación → Domicilios").fill("150.000,05");
     await base.fill("100000");
     await expect(button("Activar presupuesto")).toBeDisabled();
     await expect(button("Guardar borrador")).toBeEnabled();
@@ -305,7 +399,7 @@ module.exports = function registerBudgetTests(install) {
     for (const dest of ["Mes siguiente", "Gastos", "Actualizar"]) {
       page.once("dialog", (dialog) => dialog.dismiss());
       await button(dest).click();
-      await expect(base).toHaveValue("4000000");
+      await expect(base).toHaveValue("4.000.000");
     }
     page.once("dialog", (dialog) => dialog.dismiss());
     await page.getByLabel("Hogar activo").selectOption({ label: "Familia" });
@@ -314,12 +408,15 @@ module.exports = function registerBudgetTests(install) {
     await button("Guardar borrador").click();
     await expect(page.locator(".bp-status")).toContainText("Borrador");
     expect(posted[0].body.config.allocations).toHaveLength(6);
+    expect(posted[0].body.config.base).toBe("4000000")
+    expect(posted[0].body.config.allocations.find(a=>a.category_id===seedId(72)).value).toBe("150000.05")
     expect(
       posted[0].body.config.allocations.find(
         (a) => a.category_id === seedId(86),
       ).value,
     ).toBe("0");
     await button("Configuración").click();
+    await expect(page.getByLabel("Valor de Alimentación → Domicilios")).toHaveValue("150.000,05")
     await button("Activar presupuesto").click();
     await expect(page.locator(".bp-status")).toContainText("Activo");
     expect(posted[1].body.version).toBe("1");

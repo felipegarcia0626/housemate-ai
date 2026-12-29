@@ -1624,13 +1624,22 @@ async function main() {
   const conversation = load(conversationModule);
   if(process.argv.includes("--p4-budget")){
     const repository=load(path.join(root,"modules","budgets","agent-budget.repository.ts"));
-    let fail=false, status="ACTIVE", observed;
+    let fail=false, status="ACTIVE", observed, noExcess=false;
     const macro={id:"a",name:"Alimentación",level:"MACRO",parent_id:null,limit:"100000",spent:"70000",state:"AVAILABLE",used_percent:"70"};
+    const states=[
+      {...macro,id:"f",name:"Ropa",limit:"100",spent:"100",state:"REACHED"},
+      {...macro,id:"g",name:"Viajes",limit:"100",spent:"80",state:"NEAR_LIMIT"},
+      {...macro,id:"h",name:"Salud",limit:"0",spent:"0",state:"REACHED",used_percent:null},
+      {...macro,id:"i",name:"Vivienda",limit:"10",spent:"10.01",state:"EXCEEDED"},
+      {...macro,id:"j",name:"Arte",limit:null,spent:"500000",state:"UNBUDGETED"},
+    ]
     const micro={...macro,id:"b",level:"MICRO",name:"Domicilios",parent_id:"a",limit:"90000"};
     repository.readAgentBudget=async (ctx,month)=>{
       observed=month;
       if(fail)throw new Error("private");
-      return {status,global:macro,expected_income:null,actual_income:"3000000",actual_expense:"82000",unassigned:null,assigned:"100000",covered:"70000",uncovered:"12000",planned_saving:"50000",categories:[macro,micro,{...micro,id:"c",name:"Mercado",limit:null},{...macro,id:"d",name:"Transporte",limit:"0",spent:"1",state:"EXCEEDED",used_percent:null},{...micro,id:"e",name:"Transporte",parent_id:"a"}]}
+      const fixture={status,global:macro,expected_income:null,actual_income:"3000000",actual_expense:"82000",unassigned:null,assigned:"100000",covered:"70000",uncovered:"12000",planned_saving:"50000",categories:[macro,micro,...states,{...micro,id:"c",name:"Mercado",limit:null,state:"UNBUDGETED"},{...macro,id:"d",name:"Transporte",limit:"0",spent:"1",state:"EXCEEDED",used_percent:null},{...micro,id:"e",name:"Transporte",parent_id:"a"}]}
+      if(noExcess)fixture.categories=fixture.categories.filter(c=>c.state!=="EXCEEDED")
+      return fixture
     }
     for(const source of ["WEB","WHATSAPP"]){
       const clock=new Date("2027-01-01T02:00:00Z")
@@ -1642,14 +1651,24 @@ async function main() {
         assert.match(r.message,match)
         return r.message
       }
+      for(const message of ["¿En qué categorías estoy excedido?","¿En qué categorías estoy excedida este mes?","¿Qué límites del presupuesto superé?","¿En qué categorías me estoy excediendo?"]){
+        const result=await query(message,/Vivienda/)
+        assert.match(result,/Transporte/)
+        assert.doesNotMatch(result,/Domicilios|Alimentación|Arte|Ropa|Viajes|Mercado|Salud|sin presupuesto/)
+      }
       await query("¿Cómo voy con mi presupuesto?",/2026-12/)
       await query("¿Cuánto presupuesto tengo este mes?",/100.000/)
       await query("¿Cuánto me queda para alimentación?",/30.000/)
+      await query("¿Qué límites he alcanzado?",/Ropa/)
+      await query("¿Cuánto gasté sin cobertura?",/12.000/)
+      noExcess=true
+      await query("¿En qué categorías estoy excedido?",/No hay.*excedido/)
+      noExcess=false
       await query("¿Cuánto me queda para domicilios?",/20.000/)
       await query("¿Cuánto me queda para mercado?",/Consume el límite/)
       await query("¿Cuánto me queda para transporte?",/Aclara/)
       await query("¿Cuánto me queda para Alimentación → Domicilios?",/20.000/)
-      await query("¿Qué presupuestos están próximos al límite?",/No hay categorías/)
+      await query("¿Qué presupuestos están próximos al límite?",/Viajes/)
       await query("¿Cuánto me queda disponible?",/30.000/)
       await query("¿Qué pasa si gasto 200.000 en domicilios?",/270.000/)
       await query("Si hago una compra de 50.000 en alimentación, ¿me excedería?",/120.000/)

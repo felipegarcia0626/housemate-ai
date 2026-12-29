@@ -1,7 +1,9 @@
 "use client";
+import { AmountInput, CategoryPicker } from "./budget-fields";
 import { BudgetHistory } from "./budget-history";
 
 import "./budgets.css";
+import "./budget-editor.css";
 
 import {
   useCallback,
@@ -22,6 +24,7 @@ import type {
 } from "@/modules/budgets/budget.contract";
 import {
   budgetDraft,
+  cents,
   cop,
   previewBudget,
 } from "@/modules/budgets/budget-preview";
@@ -362,45 +365,62 @@ function LimitEditor({
   change,
   free,
   amount,
+  savings = false,
 }: {
   label: string;
   rule: Rule | null;
   change: (rule: Rule | null) => void;
   free: boolean;
   amount: bigint | null;
+  savings?: boolean;
 }) {
+  // Unit changes are explicit. Never reinterpret a peso amount as a percentage.
+  const [previous, remember] = useState<Rule | null>(null);
+
   return (
     <div className="bp-rule">
       <select
         aria-label={"Método de " + label}
         value={rule?.kind ?? ""}
-        onChange={(event) => {
-          const kind = event.target.value as Rule["kind"] | "";
-          change(kind ? { kind, value: "" } : null);
+        onChange={(e) => {
+          const kind = e.target.value as Rule["kind"] | "";
+          remember(rule);
+          change(
+            kind
+              ? { kind, value: previous?.kind === kind ? previous.value : "" }
+              : null,
+          );
         }}
       >
-        <option value="">
-          {label === "ahorro" ? "Sin meta" : "Sin presupuesto"}
-        </option>
+        {savings && <option value="">Sin meta</option>}
         <option value="FIXED">Monto fijo</option>
         <option value="PERCENT" disabled={free}>
           Porcentaje
         </option>
       </select>
       {rule && (
-        <label className="bp-input">
-          <span>{rule.kind === "PERCENT" ? "%" : "$"}</span>
-          <input
-            aria-label={"Valor de " + label}
-            type="text"
-            inputMode="decimal"
-            placeholder="0,00"
-            value={rule.value}
-            onChange={(e) => change({ ...rule, value: e.target.value })}
-          />
-        </label>
+        <AmountInput
+          label={"Valor de " + label}
+          value={rule.value}
+          percent={rule.kind === "PERCENT"}
+          change={(value) => change({ ...rule, value })}
+        />
       )}
-      {rule?.kind === "PERCENT" && <small>Equivale a {cop(amount)}</small>}
+      {rule && (!savings || rule.kind === "PERCENT") && (
+        <small className="bp-effective">
+          {savings ? "Equivale a " : ""}
+          {amount === null ? "Pendiente" : cop(amount)}
+        </small>
+      )}
+      {previous?.value && rule && !rule.value && (
+        <small className="bp-switch-note">
+          Vuelve al tipo anterior para recuperar{" "}
+          {previous.kind === "FIXED"
+            ? cop(cents(previous.value))
+            : previous.value + " %"}
+          .
+        </small>
+      )}
     </div>
   );
 }
@@ -429,14 +449,21 @@ function Editor({
   reset: () => void;
   periodLabel: string;
 }) {
-  const [choice, setChoice] = useState("");
+  const [picker, setPicker] = useState<number | null>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  const manualBase = useRef(config.base ?? "");
+  function focusRow(index: number, selector: string) {
+    requestAnimationFrame(() =>
+      lines.current?.children[index]
+        ?.querySelector<HTMLElement>(selector)
+        ?.focus(),
+    );
+  }
   const categories = plan.categories;
   const allowed = new Set(eligible);
   const names = new Map(categories.map((c) => [c.id, c.name]));
   const chosen = new Set(config.allocations.map((row) => row.category_id));
-  const options = categories.filter(
-    (c) => allowed.has(c.id) && !chosen.has(c.id),
-  );
+  const available = eligible.some((id) => !chosen.has(id));
   const label = (row: BudgetCategory) =>
     row.parent_id
       ? (names.get(row.parent_id) ?? "Macro") + " → " + row.name
@@ -459,13 +486,14 @@ function Editor({
               Base presupuestal
               <select
                 value={config.method}
-                onChange={(e) =>
+                onChange={(e) => {
+                  if (config.base != null) manualBase.current = config.base;
                   update({
                     ...config,
                     method: e.target.value as BudgetConfig["method"],
-                    base: e.target.value === "FREE" ? null : "",
-                  })
-                }
+                    base: e.target.value === "FREE" ? null : manualBase.current,
+                  });
+                }}
               >
                 <option value="MANUAL">Ingreso esperado manual</option>
                 <option value="FREE">Presupuesto libre</option>
@@ -474,16 +502,16 @@ function Editor({
             {!free && (
               <label>
                 Ingreso esperado (COP)
-                <input
-                  inputMode="decimal"
-                  placeholder="Ej. 4000000"
+                <AmountInput
+                  label="Ingreso esperado (COP)"
                   value={config.base ?? ""}
-                  onChange={(e) => update({ ...config, base: e.target.value })}
+                  change={(base) => update({ ...config, base })}
                 />
               </label>
             )}
             <span>Meta de ahorro</span>
             <LimitEditor
+              savings
               label="ahorro"
               rule={config.saving}
               change={(saving) => update({ ...config, saving })}
@@ -529,81 +557,122 @@ function Editor({
             ))}
           </div>
         </div>
-        <section className="panel">
-          <h3>Límites por categoría</h3>
-          <p className="muted">
-            Asigna solo los límites que necesites. Un límite de $0 significa que
-            tu objetivo es no gastar.
-          </p>
-          <div className="bp-tools">
-            <select
-              aria-label="Categoría de gasto"
-              value={choice}
-              onChange={(event) => setChoice(event.target.value)}
-            >
-              <option value="">Selecciona una macro o microcategoría</option>
-              {options.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {label(c)}
-                </option>
-              ))}
-            </select>
+        <section className="panel bp-limits">
+          <div className="bp-limit-title">
+            <h3>Límites por categoría</h3>
             <button
-              type="button"
               className="secondary-control"
-              disabled={!choice}
+              type="button"
+              disabled={!available || chosen.has("")}
               onClick={() => {
+                focusRow(config.allocations.length, ".bp-select-category");
                 update({
                   ...config,
                   allocations: [
                     ...config.allocations,
-                    { category_id: choice, kind: "FIXED", value: "" },
+                    { category_id: "", kind: "FIXED", value: "" },
                   ],
                 });
-                setChoice("");
               }}
             >
               + Añadir límite
             </button>
           </div>
-          {!config.allocations.length && (
+          <p className="muted">
+            Escribe 0 para no gastar en una categoría. Quitar elimina el límite
+            al guardar.
+          </p>
+          {!config.allocations.length ? (
             <p className="muted">Aún no has asignado límites.</p>
+          ) : (
+            <div className="bp-columns" aria-hidden="true">
+              <span>Categoría</span>
+              <span>Tipo de límite</span>
+              <span>Valor</span>
+              <span>Importe efectivo</span>
+            </div>
           )}
-          {config.allocations.map((item) => {
-            const category = categories.find((c) => c.id === item.category_id);
-            const name = category ? label(category) : "Categoría no elegible";
-            const replace = (rule: Rule | null) =>
-              update({
-                ...config,
-                allocations: config.allocations.flatMap((c) =>
-                  c.category_id !== item.category_id
-                    ? [c]
-                    : rule
-                      ? [{ ...rule, category_id: item.category_id }]
-                      : [],
-                ),
-              });
-            return (
-              <div key={item.category_id} className="bp-line">
-                <strong>{name}</strong>
-                <LimitEditor
-                  label={name}
-                  rule={item}
-                  change={replace}
-                  free={free}
-                  amount={prev.limits.get(item.category_id) ?? null}
-                />
-                <button
-                  className="secondary-control"
-                  type="button"
-                  aria-label={"Quitar límite de " + name}
-                  onClick={() => replace(null)}
+          <div ref={lines} className="bp-lines">
+            {config.allocations.map((item, index) => {
+              const category = categories.find(
+                (c) => c.id === item.category_id,
+              );
+              const name = category
+                ? label(category)
+                : item.category_id
+                  ? "Categoría no elegible"
+                  : "Fila " + (index + 1);
+              const replace = (rule: Rule | null) => {
+                const allocations = config.allocations.slice();
+                if (rule)
+                  allocations[index] = {
+                    ...rule,
+                    category_id: item.category_id,
+                  };
+                else allocations.splice(index, 1);
+                update({ ...config, allocations });
+              };
+              return (
+                <div
+                  key={item.category_id || "pending"}
+                  className="bp-line"
+                  role="group"
+                  aria-label={name}
                 >
-                  Quitar
-                </button>
-              </div>
-            );
-          })}
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label={"Categoría de " + name}
+                    className="bp-select-category"
+                    onClick={() => setPicker(index)}
+                  >
+                    <span>{category ? name : "Elegir categoría"}</span>
+                    <span aria-hidden="true">⌄</span>
+                  </button>
+                  <LimitEditor
+                    label={name}
+                    rule={item}
+                    change={replace}
+                    free={free}
+                    amount={prev.limits.get(item.category_id) ?? null}
+                  />
+                  <button
+                    className="secondary-control bp-remove"
+                    type="button"
+                    aria-label={"Quitar límite de " + name}
+                    onClick={() => replace(null)}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {picker !== null && config.allocations[picker] && (
+            <CategoryPicker
+              categories={categories}
+              eligible={allowed}
+              taken={chosen}
+              current={config.allocations[picker].category_id}
+              close={() => setPicker(null)}
+              choose={(id) => {
+                if (
+                  !allowed.has(id) ||
+                  (chosen.has(id) &&
+                    config.allocations[picker].category_id !== id)
+                )
+                  return;
+                const allocations = config.allocations.slice();
+                allocations[picker] = {
+                  ...allocations[picker],
+                  category_id: id,
+                };
+                update({ ...config, allocations });
+                setPicker(null);
+                focusRow(picker, "input");
+              }}
+            />
+          )}
         </section>
         <div className="bp-save">
           <p>
