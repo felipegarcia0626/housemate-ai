@@ -119,12 +119,33 @@
   line-height: 1.4;
   margin-top: 0.3rem;
 }
-.bp-lines .bp-line:has(small),
+.bp-lines .bp-line,
 .bp-rule:has(.bp-field small) {
   align-items: start;
 }
-.bp-lines .bp-line:has(.bp-field small) .bp-effective {
-  padding-top: 0.62rem;
+.bp-lines
+  .bp-line
+  :is(.bp-rule select, .bp-currency input, .bp-remove, .bp-effective output) {
+  box-sizing: border-box;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 0.89rem;
+}
+.bp-effective span {
+  display: none;
+}
+.bp-effective output {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  background: #eef6f2;
+  color: #185443;
+  border-radius: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding: 0 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .bp-lines .bp-remove {
   color: #93372a;
@@ -271,8 +292,13 @@
   .bp-category-control {
     grid-column: 1/-1;
   }
-  .bp-lines .bp-line:has(.bp-field small) .bp-effective {
-    padding-top: 0;
+  .bp-effective span {
+    display: block;
+    font-size: 0.78rem;
+    margin-bottom: 0.25rem;
+  }
+  .bp-line .bp-remove {
+    align-self: end;
   }
   .bp-config .bp-field small.bp-warning {
     padding: 0.28rem 0.4rem;
@@ -280,7 +306,7 @@
   .bp-line .bp-rule .bp-effective {
     grid-column: 1;
     grid-row: 3;
-    text-align: left;
+    text-align: right;
   }
   .bp-line .bp-remove {
     grid-column: 2;

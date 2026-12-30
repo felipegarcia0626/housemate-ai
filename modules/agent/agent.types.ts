@@ -210,6 +210,7 @@ export interface AgentClarificationResult {
 
 export interface AgentProposalMessageResult extends ExpenseProposalResult {
   budgetNotice?: string;
+  budgetCard?: BudgetCard;
   proposalVersion?: string;
   type: "PROPOSAL_CREATED";
   operationType: "CREATE_EXPENSE" | "CREATE_INCOME";
@@ -218,6 +219,7 @@ export interface AgentProposalMessageResult extends ExpenseProposalResult {
 
 export interface AgentProposalUpdatedMessageResult {
   budgetNotice?: string;
+  budgetCard?: BudgetCard;
   proposalVersion?: string;
   message?: string;
   type: "PROPOSAL_UPDATED";
@@ -271,7 +273,31 @@ export interface AgentCategoryCatalogGroup {
   micros: Category[];
 }
 
+// Web-only projection. Monetary strings use the same decimal units as 0077.
+export type BudgetRow = {
+  label:string;
+  limit:string|null;
+  spent:string|null;
+  available:string|null;
+  percent:string|null;
+  state:import("@/modules/budgets/budget.contract").BudgetMetrics["state"];
+  projected?:string;
+  projectedAvailable?:string;
+  projectionLabel?:string;
+};
+export type BudgetCard = {
+  kind:"summary"|"category"|"alerts"|"simulation"|"impact"|"indicator"|"inactive";
+  title:string;
+  scope:string;
+  month:string;
+  status:import("@/modules/budgets/budget.contract").BudgetPlan["status"];
+  rows:BudgetRow[];
+  indicators?:{label:string;amount:string|null}[];
+  amount?:string;
+  note?:string;
+};
 export interface AgentReadResult {
+  budgetCard?: BudgetCard;
   categoryCatalog?: AgentCategoryCatalogGroup[];
   type: "READ_RESULT";
   operation: AgentReadOperation;

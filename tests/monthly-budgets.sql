@@ -97,6 +97,18 @@ BEGIN
    AND (pg_temp.detail(doc,73)->>'available')::numeric=60000
    AND pg_temp.detail(doc,74)->>'state'='UNBUDGETED'
    AND (pg_temp.detail(doc,81)->>'spent')::numeric=0,'hierarchy oracle');
+  -- P5.1.2: one saved macro, its child, another macro and an independent child.
+  FOR i IN 0..2 LOOP
+    alt := cfg || jsonb_build_object('status','ACTIVE','allocations',jsonb_build_array(
+      pg_temp.line(71,800000),pg_temp.line(72,CASE WHEN i=2 THEN 180000 ELSE 150000 END),
+      pg_temp.line(80,CASE WHEN i=0 THEN 400000 ELSE 450000 END),pg_temp.line(82,200000)));
+    PERFORM public.fn_budget_save(h,pg_temp.month_key(6),i,alt);
+    res:=public.fn_budget_read(h,pg_temp.month_key(6));
+    PERFORM pg_temp.check_budget((res->>'assigned')::numeric=CASE WHEN i=0 THEN 1400000 ELSE 1450000 END
+      AND (pg_temp.detail(res,71)->>'value')::numeric=800000
+      AND (pg_temp.detail(res,82)->>'value')::numeric=200000
+      AND (pg_temp.detail(res,72)->>'value')::numeric=CASE WHEN i=2 THEN 180000 ELSE 150000 END,'P5.1.2 complete totals');
+  END LOOP;
   PERFORM pg_temp.refuse(21,d,1,cfg||'{"status":"DRAFT"}','40001');
   FOREACH alt IN ARRAY ARRAY[
     jsonb_build_array(pg_temp.line(71,100),pg_temp.line(71,200)),

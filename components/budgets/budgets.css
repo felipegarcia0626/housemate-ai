@@ -57,24 +57,43 @@
   min-height: 2.75rem;
   padding: 0.52rem 0.7rem;
 }
+.budget-page .bp-period {
+  gap: 0.35rem;
+  align-items: center;
+}
 .bp-period label {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  font-weight: 700;
-  text-transform: capitalize;
+  min-width: 0;
 }
-.bp-period label span {
-  font-size: 1.03rem;
+.bp-config .bp-preview .bp-amount dd {
+  font-variant-numeric: tabular-nums;
 }
-.bp-period button {
-  font-weight: 700;
+.bp-preview .bp-snapshot {
+  border-radius: 0.55rem;
+  background: #edf6f2;
+  color: #195c48;
+  padding: 0.45rem 0.55rem;
 }
-.bp-period [aria-label^="Mes "] {
-  font-size: 1.4rem;
-  min-width: 2.7rem;
-  padding: 0.25rem;
+.bp-period input[type="month"] {
+  height: 2.65rem;
+  width: 12.5rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.42rem 0.55rem;
+  font-size: 1rem;
+  box-sizing: border-box;
+}
+.budget-page .bp-period button[aria-label^="Mes "] {
+  display: grid;
+  place-items: center;
+  inline-size: 2.65rem;
+  block-size: 2.65rem;
+  min-width: 0;
+  padding: 0;
+  flex: none;
+}
+.bp-period button[hidden] {
+  display: none;
 }
 .bp-status,
 .bp-notice,
@@ -381,9 +400,7 @@
   .bp-config-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .bp-period label span {
-    display: none;
-  }
+
   .bp-toggle .bp-info {
     text-align: left;
   }

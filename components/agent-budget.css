@@ -1,0 +1,113 @@
+.ab-card,
+.agent-guide {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-size: 0.94rem;
+  text-align: left;
+}
+.ab-card header strong,
+.agent-guide h3 {
+  font-size: 1.12rem;
+  line-height: 1.35;
+  margin: 0;
+}
+.ab-card header div,
+.ab-card small,
+.ab-details dt {
+  color: #49675f;
+}
+.ab-card .ab-limit {
+  border-top: 1px solid #c8dfd6;
+  padding-top: 0.7rem;
+  display: grid;
+  gap: 0.38rem;
+  min-width: 0;
+}
+.ab-card .ab-head,
+.ab-card .ab-focus,
+.ab-card .ab-bar,
+.ab-card dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.32rem 0.7rem;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.ab-card .ab-head span {
+  font-size: 0.87rem;
+}
+.ab-card .ab-head span:last-child {
+  font-weight: 650;
+}
+.ab-card .ab-focus strong,
+.ab-card > .ab-head strong:last-child {
+  font-size: 1.23rem;
+  color: #12634f;
+}
+.ab-card
+  .ab-limit[data-state="EXCEEDED"]
+  :is(.ab-focus strong, .ab-head:first-child span) {
+  color: #a72b17;
+}
+.ab-card progress {
+  appearance: auto;
+  flex: 1;
+  min-width: 2rem;
+  height: 0.64rem;
+  accent-color: #23735d;
+}
+.ab-card [data-state="EXCEEDED"] progress {
+  accent-color: #b3482a;
+}
+.ab-card .ab-details {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  margin: 0;
+}
+.ab-card .ab-details div {
+  border-bottom: 1px solid #dbeae4;
+  padding: 0.25rem 0;
+}
+.ab-card .ab-details dd {
+  margin: 0 0 0 auto;
+  text-align: right;
+  font-weight: 650;
+}
+.ab-card p {
+  margin: 0;
+  white-space: pre-line;
+}
+.ab-card + .ab-card {
+  border-top: 1px solid #cadfd7;
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+.agent-guide {
+  margin-top: 0.9rem;
+}
+.agent-guide summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 0.7rem 0;
+}
+.agent-guide details .agent-catalog {
+  margin-top: 0.55rem;
+}
+.agent-guide .suggestions {
+  margin: 0;
+}
+.agent-guide .suggestion-list {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.agent-guide .suggestion {
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+}

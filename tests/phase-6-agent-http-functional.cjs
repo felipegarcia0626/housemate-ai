@@ -259,7 +259,7 @@ async function main() {
   });
   console.log("PASS client context fields are ignored");
   const previousResult = conversationResult;
-  conversationResult = { type:"READ_RESULT", operation:"GET_BUDGET", message:"Presupuesto global", data:[] };
+  conversationResult = { type:"READ_RESULT", operation:"GET_BUDGET", message:"Presupuesto global", data:[], budgetCard:{kind:"summary",scope:"Mis finanzas",title:"Resumen presupuestal",status:"ACTIVE",month:"2026-12",rows:[{label:"Global",limit:"100000.00",spent:"0",available:"100000.00",percent:"0",state:"AVAILABLE"}]} };
   const budgetResponse=await route.POST(jsonRequest(JSON.stringify({message:"Ver presupuesto", householdId:"other"})));
   assert.equal(budgetResponse.status,200);
   assert.deepEqual((await json(budgetResponse)).data,conversationResult);

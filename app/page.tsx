@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { BudgetModule } from "@/components/budgets/budget-module";
-import { AgentBudgetMessage } from "@/components/agent-budget-message";
+import { AgentBudgetMessage, AgentDetails } from "@/components/agent-budget-message";
 import { AgentCategoryCatalog } from "@/components/agent-category-catalog";
 import type { AgentCategoryCatalogGroup } from "@/modules/agent/agent.types";
 import { DetailEye, MovementDetailDialog } from "@/components/movement-detail-dialog";
@@ -128,6 +128,7 @@ type Balance = {
   members: { memberId: string; paid: number; share: number; balance: number }[];
 };
 type AgentResult = {
+  budgetCard?: import("@/modules/agent/agent.types").BudgetCard;
   budgetNotice?: string;
   categoryCatalog?: AgentCategoryCatalogGroup[];
   destinationHousehold?: string;
@@ -831,6 +832,7 @@ function HomePageContent() {
   const [agentMessage, setAgentMessage] = useState("");
   const [agentResult, setAgentResult] = useState<AgentResult | null>(null);
   const catalogProposalContext = useRef<{ proposalVersion?: string; proposalId?: string } | null>(null);
+  const [guideCatalog,setGuideCatalog]=useState<{key:string;groups:AgentCategoryCatalogGroup[]} | null>(null);
   const [catalogResponseNumber, setCatalogResponseNumber] = useState(0);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentError, setAgentError] = useState("");
@@ -1169,7 +1171,7 @@ function HomePageContent() {
       if (!raw) return;
       const cached: AgentResult = JSON.parse(raw);
       if (cached.type === "READ_RESULT" && cached.operation === "GET_CATEGORIES" && Array.isArray(cached.categoryCatalog)) {
-        startTransition(() => setAgentResult(current => current ?? cached));
+        startTransition(() => setGuideCatalog({key:agentCatalogKey,groups:cached.categoryCatalog!}));
       }
     } catch {
       // Storage may be unavailable; the catalog can always be queried again.
@@ -1382,15 +1384,6 @@ function HomePageContent() {
       setIncomeListSortOrder("desc");
     }
     setIncomeListPage(1);
-  }
-
-  function chooseAgentSuggestion(message: string): void {
-    if (!mayLeaveBudget()) return;
-    setSection("agent");
-    setAgentMessage(message);
-    catalogProposalContext.current = null;
-    setAgentResult(null);
-    setAgentError("");
   }
 
   useEffect(() => {
@@ -1617,6 +1610,7 @@ function HomePageContent() {
     await fetch("/api/auth/household-selection", { method: "DELETE" }).catch(
       () => undefined,
     );
+    setGuideCatalog(null);
     if (agentCatalogKey) try { window.sessionStorage.removeItem(agentCatalogKey); } catch { /* optional tab storage */ }
     await supabase.auth.signOut();
     setSession(null);
@@ -2287,10 +2281,11 @@ function HomePageContent() {
       } else if (result.operation === "GET_CATEGORIES" && Array.isArray(result.categoryCatalog)) {
         setCatalogResponseNumber(value => value + 1);
         if (agentResult?.proposalVersion) catalogProposalContext.current = { proposalVersion: agentResult.proposalVersion, proposalId: agentResult.proposalId };
-        if (agentCatalogKey) try { window.sessionStorage.setItem(agentCatalogKey, JSON.stringify(result)); } catch { /* optional tab storage */ }
+        if (agentCatalogKey) setGuideCatalog({key:agentCatalogKey,groups:result.categoryCatalog});
+        if (agentCatalogKey) try { window.sessionStorage.setItem(agentCatalogKey, JSON.stringify({type:result.type,operation:result.operation,categoryCatalog:result.categoryCatalog})); } catch { /* optional tab storage */ }
       } else {
         catalogProposalContext.current = null;
-        if (agentCatalogKey) try { window.sessionStorage.removeItem(agentCatalogKey); } catch { /* optional tab storage */ }
+
       }
       setAgentResult(result);
       setAgentMessage("");
@@ -2452,7 +2447,50 @@ function HomePageContent() {
     return lines.join("\n");
   }
 
-  function presentAgentResult(result: AgentResult): string {
+  function renderAgentAnswer(result:AgentResult){
+    const answer=presentAgentResult(result);
+    if(typeof answer!=="string")return answer;
+    return <p style={{ whiteSpace: "pre-line" }}>
+                {answer.split(/(\*\*(?:👥 ¿Cómo quieres distribuir el gasto\?|Integrantes del hogar:|Puedes responder:|Distribución seleccionada:)\*\*)/).map((part, index) =>
+                  index % 2 === 1 ? (
+                    <strong key={index}>{part.slice(2, -2)}</strong>
+                  ) : part,
+                )}
+              </p>;
+  }
+
+  function agentDetails(result: AgentResult) {
+    const details: [string, string][] = [];
+    if (result.type !== "PROPOSAL_CREATED" && result.type !== "PROPOSAL_UPDATED") return null;
+    const expense = result.operationType === "CREATE_EXPENSE" ? result.payload?.expense : undefined;
+    const income = result.operationType === "CREATE_INCOME" ? result.payload?.income : undefined;
+    const value = expense?.totalAmount ?? income?.amount;
+    if (!isValidAgentMoney(value)) return result.budgetNotice ? (
+      <><AgentBudgetMessage message={result.budgetNotice} card={result.budgetCard}/><p style={{whiteSpace:"pre-line"}}>{presentAgentResult(result)}</p></>
+    ) : null;
+    const date = expense?.expenseDate ?? income?.incomeDate;
+    const category = expense?.categoryPath ?? income?.categoryPath ?? (expense?.categoryId
+      ? expenseCategories.find(c => c.id === expense.categoryId)?.path
+      : income?.categoryId ? incomeCategoryLabel(income.categoryId) : undefined);
+    if (result.destinationHousehold) details.push(["Destino", result.destinationHousehold]);
+    if (result.proposalVersion) details.push(["Versión",result.proposalVersion]);
+    if (date) details.push(["Fecha", humanDate(date)]);
+    if (category) details.push(["Categoría", category]);
+    else if ((expense ?? income)?.categoryId === null) details.push(["Categoría", "Sin categoría"]);
+    details.push(["Descripción", expense?.description?.trim() || income?.description?.trim() || "Sin descripción"]);
+    if (expense?.merchant) details.push(["Comercio", expense.merchant]);
+    if (expense?.paidByMemberId) details.push(["Pagado por", memberNames[expense.paidByMemberId] ?? "Integrante"]);
+    if (income?.memberId) details.push(["Integrante", memberNames[income.memberId] ?? "Integrante"]);
+    const split = expense?.splits?.length ? proposalDistributionLines(value,expense.splits,id=>memberNames[id]) : [];
+    return <AgentDetails title={(expense?"Gasto":"Ingreso")+(result.type==="PROPOSAL_UPDATED"?" actualizado":" por confirmar")} amount={agentMoney(value)} details={details}>
+      {result.message && <p>{result.message}</p>}
+      {split.length > 0 && <p>{split.join("\n")}</p>}
+      {expense && result.budgetNotice && <AgentBudgetMessage card={result.budgetCard} message={result.budgetNotice}/>}
+      <p>Escribe Sí para confirmar, No para cancelar o indica qué dato quieres modificar.</p>
+    </AgentDetails>
+  }
+
+  function presentAgentResult(result: AgentResult) {
     if (result.type === "CONFIRMED" && result.message) return result.message;
 
     const destination = result.destinationHousehold ? `Destino: ${result.destinationHousehold}\n` : "";
@@ -2496,15 +2534,8 @@ function HomePageContent() {
         totalCents += copMoneyToCents(expense.totalAmount);
         expenses.push({ ...expense, totalAmount: expense.totalAmount });
       }
-      const lines = expenses.map(
-        (expense) =>
-          `• ${expense.merchant ?? "Gasto"} — ${agentMoney(expense.totalAmount)} — ${humanDate(expense.expenseDate ?? "")} — ${expense.category?.name ?? "Sin categoría"}`,
-      );
-      return [
-        `Encontré ${expenses.length} ${expenses.length === 1 ? "gasto" : "gastos"}:`,
-        ...lines,
-        `Total: ${formatCopCents(totalCents)}`,
-      ].join("\n");
+      return <AgentDetails title={expenses.length === 1 ? "1 gasto" : expenses.length+" gastos"} amount={formatCopCents(totalCents)}
+        details={expenses.map(expense=>[(expense.merchant??"Gasto")+" · "+humanDate(expense.expenseDate??"")+" · "+(expense.category?.name??"Sin categoría"),agentMoney(expense.totalAmount)])}/>;
     }
 
     if (result.operation === "GET_INCOMES") {
@@ -2534,15 +2565,8 @@ function HomePageContent() {
         }
         incomes.push({ ...income, amount: income.amount });
       }
-      const lines = incomes.map(
-        (income) =>
-          `• ${income.description ?? "Ingreso"} — ${agentMoney(income.amount)} — ${humanDate(income.incomeDate ?? "")}`,
-      );
-      return [
-        `Encontré ${incomes.length} ${incomes.length === 1 ? "ingreso" : "ingresos"}:`,
-        ...lines,
-        `Total: ${agentMoney(totalIncome)}`,
-      ].join("\n");
+      return <AgentDetails title={incomes.length === 1 ? "1 ingreso" : incomes.length+" ingresos"} amount={agentMoney(totalIncome)}
+        details={incomes.map(income=>[(income.description??"Ingreso")+" · "+humanDate(income.incomeDate??""),agentMoney(income.amount)])}/>;
     }
 
     if (result.operation === "GET_BALANCE") {
@@ -2558,13 +2582,7 @@ function HomePageContent() {
         }
         balances.push({ memberId: member.memberId, balance: member.balance });
       }
-      return [
-        "Balance del hogar:",
-        ...balances.map(
-          (member) =>
-            `• ${agentMemberLabel(member.memberId ?? "")}: ${agentMoney(member.balance)}`,
-        ),
-      ].join("\n");
+      return <AgentDetails title="Balance del hogar" details={balances.map(member=>[agentMemberLabel(member.memberId??""),agentMoney(member.balance)])}/>;
     }
 
     if (result.operation === "GET_CATEGORIES") {
@@ -4898,15 +4916,17 @@ function HomePageContent() {
               {agentBusy ? "Enviando…" : "Enviar"}
             </button>
           </form>
+          {!agentResult && <aside className="agent-guide" aria-label="Guía rápida">
+<h3>Guía rápida</h3>
           <div className="suggestions">
             <span>Prueba con:</span>
             <div className="suggestion-list">
-              {agentSuggestions.map((suggestion) => (
+              {[...agentSuggestions,"Registrar un gasto de 50.000 en alimentación","¿Cómo voy con mi presupuesto?","¿Qué pasa si gasto 80.000 en domicilios?"].map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
                   className="suggestion"
-                  onClick={() => chooseAgentSuggestion(suggestion)}
+                  onClick={() => setAgentMessage(suggestion)}
                   disabled={agentBusy}
                 >
                   {suggestion}
@@ -4914,6 +4934,12 @@ function HomePageContent() {
               ))}
             </div>
           </div>
+          <details key={agentCatalogKey}>
+            <summary>Explorar categorías</summary>
+            {agentCatalogKey && guideCatalog?.key===agentCatalogKey ? <AgentCategoryCatalog groups={guideCatalog.groups}/> :
+            <button type="button" disabled={agentBusy} className="suggestion" onClick={()=>setAgentMessage("Ver catálogo completo")}>Ver catálogo completo</button>}
+          </details>
+          </aside>}
           {agentError && (
             <p className="alert" role="alert">
               {agentError}
@@ -4934,20 +4960,11 @@ function HomePageContent() {
                       : "Estado actualizado"}
                 </span>
               </div>
-              {(agentResult.type === "PROPOSAL_CREATED" || agentResult.type === "PROPOSAL_UPDATED") && agentResult.budgetNotice && (
-                <AgentBudgetMessage message={agentResult.budgetNotice} />
-              )}
-              {agentResult.operation === "GET_BUDGET" ? (
-                <AgentBudgetMessage message={presentAgentResult(agentResult)} />
+              {agentDetails(agentResult) ?? (agentResult.operation === "GET_BUDGET" ? (
+                <AgentBudgetMessage message={agentResult.message ?? "Presupuesto no disponible."} card={agentResult.budgetCard} />
               ) : agentResult.operation === "GET_CATEGORIES" && Array.isArray(agentResult.categoryCatalog) ? (
                 <AgentCategoryCatalog key={catalogResponseNumber} groups={agentResult.categoryCatalog} />
-              ) : <p style={{ whiteSpace: "pre-line" }}>
-                {presentAgentResult(agentResult).split(/(\*\*(?:👥 ¿Cómo quieres distribuir el gasto\?|Integrantes del hogar:|Puedes responder:|Distribución seleccionada:)\*\*)/).map((part, index) =>
-                  index % 2 === 1 ? (
-                    <strong key={index}>{part.slice(2, -2)}</strong>
-                  ) : part,
-                )}
-              </p>}
+              ) : renderAgentAnswer(agentResult))}
             </article>
           )}
         </section>

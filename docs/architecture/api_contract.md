@@ -1575,3 +1575,5 @@ POST /api/budgets?period=YYYY-MM&action=history. Lectura sin caché con la misma
 
 ### P4 · Respuestas de Agent
 POST /api/agent conserva su entrada y contexto controlado. READ_RESULT admite operation GET_BUDGET, message textual y data []. PROPOSAL_CREATED y PROPOSAL_UPDATED de gasto admiten budgetNotice opcional, informativa y ajena al payload versionado. No hay nuevo endpoint de escritura.
+
+P5.1.2 · En Web, estos resultados admiten además `budgetCard?: BudgetCard` (modules/agent/agent.types.ts). La herramienta proyecta solo el contexto autorizado, mes, estado, filas e indicadores de la pregunta. Los importes y porcentajes son cadenas decimales o null. El límite cero es explícito. Las proyecciones incluyen consumo y saldo proyectados, sin sumar niveles. La advertencia corresponde al destino y a la versión de la propuesta recuperada y verificada por el servicio. Es informativa y no se persiste en la propuesta. Se mantienen el texto de respaldo y la salida textual de WhatsApp. El cliente no envía tarjetas como entrada.

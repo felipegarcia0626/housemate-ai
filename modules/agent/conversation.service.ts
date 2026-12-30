@@ -1,5 +1,5 @@
 
-import {budgetQuery,expenseNotice} from "./tools/budget.tool";
+import {budgetQuery,expenseImpact} from "./tools/budget.tool";
 import { catalogResult, parseCatalogRequest } from "./category-catalog";
 import { ExpenseDomainError } from "@/modules/expenses/expense.types";
 import { financialToday, financialQueryFocus, relativeFinancialPeriod } from "./financial-query-intent";
@@ -2661,8 +2661,9 @@ export async function processAgentMessage(
     try {
       const stored = await getExpenseProposal(context,result.proposalId);
       if (stored.status==="AWAITING_CONFIRMATION" && !stored.payload.expense.pendingCorrection && stored.version===result.proposalVersion && stored.householdId===context.householdId) {
-        const notice=await expenseNotice(context,stored.payload.expense);
+        const {notice,card}=await expenseImpact(context,stored.payload.expense);
         if(notice) result.budgetNotice=notice;
+        if(card) result.budgetCard=card;
       }
     } catch {
       result.budgetNotice="No pude consultar el impacto presupuestal. Puedes continuar con la confirmación.";

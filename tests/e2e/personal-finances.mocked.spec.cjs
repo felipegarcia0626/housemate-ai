@@ -373,21 +373,32 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 
   });
 }
 
-test("P5.1.1 formato de presupuestos Web", async ({ context, page, baseURL }, info) => {
+test("P5.1.2 formato de presupuestos Web", async ({ context, page, baseURL }, info) => {
   await install({context,baseURL},info);
+  const row={label:"Alimentación → Domicilios",state:"EXCEEDED",limit:"150000",spent:"180000",available:"-30000",percent:"120"};
+  const model={kind:"alerts",title:"Presupuestos excedidos",scope:"Mis finanzas",month:"2026-12",status:"ACTIVE",rows:[row]};
   await context.route("**/api/agent",route=>{
-  if(route.request().postDataJSON().message==="Preparar gasto") return route.fulfill({json:{data:{type:"PROPOSAL_CREATED",proposalId:"69000000-0000-4000-8000-000000000009",proposalVersion:"2",operationType:"CREATE_EXPENSE",message:"Propuesta pendiente",budgetNotice:"**⚠️ Impacto presupuestal**\n2026-12 · Estimación actual\n\n**Límite alcanzado**\nAlimentación\n• Actual → proyectado: $100.000 → $150.000"}}});
-  return route.fulfill({json:{data:{type:"READ_RESULT",operation:"GET_BUDGET",data:[],message:"**Presupuestos excedidos**\nMis finanzas · 2026-12 · Activo\n\nLímites en este estado: 1\n\n**Alimentación → Domicilios**\nExcedido\n• Presupuesto: $150.000\n• Gastado: $180.000\n• Consumo: 120%\n• Exceso: $30.000"}}});
+  const msg=route.request().postDataJSON().message;
+  const respond=data=>route.fulfill({json:{data:{type:"READ_RESULT",operation:"GET_BUDGET",data:[],message:"Respaldo histórico",...data}}});
+  if(msg==="Resumen")return respond({budgetCard:{...model,kind:"summary",title:"Resumen presupuestal",rows:[{...row,label:"Presupuesto global",state:"AVAILABLE",limit:"500000",spent:"180000",available:"320000",percent:"36"}],indicators:[{label:"Ingreso real",amount:"3200000"},{label:"Ingreso esperado",amount:"4000000"},{label:"Gasto sin cobertura",amount:"0"}]}});
+  if(msg==="Límite cero") return respond({budgetCard:{...model,kind:"category",title:"Por categoría",rows:[{...row,limit:"0",spent:"1",available:"-1",percent:null},{...row,label:"Transporte",limit:null,available:null,percent:null,state:"UNBUDGETED"}]}});
+  if(msg==="Simular") return respond({budgetCard:{...model,kind:"simulation",title:"Simulación de gasto",amount:"40000",rows:[{...row,projected:"220000",projectedAvailable:"-70000"}]}});
+  if(msg==="Anterior") return respond({});
+  if(route.request().postDataJSON().message==="Preparar gasto") return route.fulfill({json:{data:{type:"PROPOSAL_CREATED",proposalId:"69000000-0000-4000-8000-000000000009",proposalVersion:"2",operationType:"CREATE_EXPENSE",message:"Propuesta pendiente",payload:{expense:{totalAmount:50000,description:"Cena",expenseDate:"2026-12-10",categoryPath:"Alimentación → Domicilios"}},budgetCard:{...model,kind:"impact",title:"Impacto presupuestal",amount:"50000",rows:[{...row,projected:"230000",projectedAvailable:"-80000"}]},budgetNotice:"**⚠️ Impacto presupuestal**\n2026-12 · Estimación actual\n\n**Límite alcanzado**\nAlimentación\n• Actual → proyectado: $100.000 → $150.000"}}});
+  return respond({budgetCard:model});
   });
   await page.goto("/");
   await page.getByRole("button",{name:"Agente IA"}).click();
   await page.getByRole("textbox",{name:"Mensaje"}).fill("¿En qué categorías estoy excedido?");
   await page.getByRole("button",{name:"Enviar"}).click();
   const reply=page.locator(".agent-budget");
-  await expect(reply.locator("strong")).toHaveCount(2);
+  await expect(reply).toContainText("$30.000");
+  await expect(reply).not.toContainText("Respaldo histórico");
   await expect(reply.getByRole("progressbar")).toBeVisible();
   await expect(reply).toContainText("120%");
-  for(const width of [1280,375]){
+  await expect(reply.getByRole("progressbar")).toHaveJSProperty("value",100);
+  await expect(reply.getByRole("progressbar")).toHaveAttribute("aria-valuetext","120%");
+  for(const width of [1280,750,375]){
     await page.setViewportSize({width,height:830});
     await reply.scrollIntoViewIfNeeded();
     expect(await reply.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
@@ -395,9 +406,43 @@ test("P5.1.1 formato de presupuestos Web", async ({ context, page, baseURL }, in
   }
   await page.getByRole("textbox",{name:"Mensaje"}).fill("Preparar gasto");
   await page.getByRole("button",{name:"Enviar"}).click();
-  await expect(reply.locator("strong").first()).toHaveText("⚠️ Impacto presupuestal");
+  await expect(reply).toContainText("Impacto presupuestal")
+  await expect(reply).toContainText("$80.000")
+  await expect(page.locator(".ab-card").first()).toContainText("$50.000")
   await expect(page.getByText("Propuesta pendiente",{exact:true})).toBeVisible();
+  await expect(page.locator(".ab-card").first()).toContainText("Versión2")
   await expect(reply).toHaveCount(1);
+  for(const width of [375,1280]){
+    await page.setViewportSize({width,height:884})
+    await page.locator(".ab-card").first().screenshot({path:info.outputPath("impacto-"+width+".png")})
+  }
+  const send=async txt=>{
+    await page.getByRole("textbox",{name:"Mensaje"}).fill(txt)
+    await page.getByRole("button",{name:"Enviar"}).click()
+  }
+  await send("Límite cero")
+  await expect(reply).toContainText("límite cero")
+  await expect(reply).toContainText("Sin límite propio")
+  await expect(reply.getByRole("progressbar")).toHaveCount(0)
+  await send("Simular")
+  await expect(reply).toContainText("No se registró")
+  await expect(reply).toContainText("$70.000")
+  await reply.screenshot({path:info.outputPath("simulacion-375.png")})
+  await send("Resumen")
+  await expect(reply).toContainText("$320.000")
+  for(const width of [1280,750,375]){
+    await page.setViewportSize({width,height:860})
+    await reply.screenshot({path:info.outputPath("resumen-agent-"+width+".png")})
+  }
+  await send("Anterior")
+  await expect(reply).toHaveText("Respaldo histórico")
+  await context.route("**/api/agent",route=>route.fulfill({json:{data:{type:"PROPOSAL_UPDATED",operationType:"CREATE_INCOME",payload:{income:{amount:90000,incomeDate:"2026-12-21",description:"Prima",categoryPath:"Salario → Bonos"}}}}}))
+  await send("Cambiar ingreso")
+  await expect(page.locator(".ab-card")).toContainText("Prima")
+  await expect(page.locator(".ab-card")).toContainText(/\$\s*90\.000/)
+  await expect(page.locator(".ab-card")).not.toContainText(/Pagado por|Reparto|Impacto presupuestal/)
+  await expect(reply).toHaveCount(0)
+  await page.locator(".ab-card").screenshot({path:info.outputPath("ingreso-375.png")})
 });
 
 test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente", async ({ context, page, baseURL }, testInfo) => {
@@ -430,7 +475,21 @@ test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente
     await page.getByRole("textbox", { name: "Mensaje" }).fill(message);
     await page.getByRole("button", { name: "Enviar" }).click();
   };
+  const guide=page.locator(".agent-guide");
+  await expect(guide).toContainText("Guía rápida")
+  await expect(guide).toContainText("presupuesto")
+  await page.setViewportSize({width:375,height:840});
+  await guide.screenshot({path:testInfo.outputPath("guia-375.png"),style:"nextjs-portal{display:none}"})
+  await page.setViewportSize({width:1280,height:900});
+  await guide.getByRole("button",{name:/^Registrar/}).click()
+  await expect(page.getByRole("textbox",{name:"Mensaje"})).toHaveValue(/Registrar/)
+  await guide.locator("summary").click()
+  await expect(guide.getByRole("button",{name:"Ver catálogo completo"})).toBeVisible()
+  expect(requests.length).toBe(0);
+  await guide.locator("summary").click()
+  await guide.screenshot({path:testInfo.outputPath("guia-1280.png"),style:"nextjs-portal{display:none}"})
   await ask("Preparar propuesta");
+  await expect(guide).toHaveCount(0)
   await expect(page.getByText("Propuesta de prueba pendiente")).toBeVisible();
   await ask("Ver catálogo completo");
   const catalog = page.locator(".agent-catalog");
@@ -494,9 +553,14 @@ test("Agent Web catálogo interactivo, responsive, recarga y propuesta pendiente
   expect(requests.at(-1)).toMatchObject({ proposalVersion: "2", presentedProposalId: proposalId });
   await ask("Ver catálogo completo");
   await expect(catalog).toBeVisible();
+  const calls=requests.length;
   await page.reload();
   await page.getByRole("button", { name: "Agente IA" }).click();
+  await expect(page.locator(".agent-result")).toHaveCount(0);
+  await expect(page.locator(".agent-guide details")).not.toHaveAttribute("open","");
+  await page.getByText("Explorar categorías",{exact:true}).click();
   await expect(catalog).toBeVisible();
+  expect(requests).toHaveLength(calls);
   await expect(buttons).toHaveCount(8);
   await expect(catalog.locator('[aria-expanded="true"]')).toHaveCount(0);
   await ask("Ver categorías anteriores");

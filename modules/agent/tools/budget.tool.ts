@@ -1,4 +1,9 @@
-import type { AgentContext, AgentMessageResult } from "../agent.types";
+import type {
+  AgentContext,
+  AgentMessageResult,
+  BudgetCard,
+  BudgetRow,
+} from "../agent.types";
 import {
   financialToday,
   relativeFinancialPeriod,
@@ -105,6 +110,41 @@ function channelText(ctx: AgentContext, body: string) {
     ? body.replace(/^\*\*([^*\n]+)\*\*$/gm, "*$1*")
     : body;
 }
+function cardFor(
+  ctx: AgentContext,
+  month: string,
+  plan: BudgetPlan,
+): BudgetCard {
+  return {
+    kind: "summary",
+    title: "Resumen presupuestal",
+    month,
+    status: plan.status,
+    rows: [],
+    scope: ctx.personal
+      ? "Mis finanzas"
+      : "Hogar colectivo " + (ctx.householdName ?? "activo"),
+  };
+}
+function rowFor(label: string, l: BudgetMetrics): BudgetRow {
+  return {
+    label,
+    limit: l.limit,
+    spent: l.spent,
+    available: l.available,
+    percent: l.used_percent,
+    state: l.state,
+  };
+}
+function decimal(value: bigint) {
+  const magnitude = value < BigInt(0) ? -value : value;
+  return (
+    (value < BigInt(0) ? "-" : "") +
+    String(magnitude / BigInt(100)) +
+    "." +
+    String(magnitude % BigInt(100)).padStart(2, "0")
+  );
+}
 function line(label: string, l: BudgetMetrics) {
   if (l.limit === null)
     return heading(label) + "\nSin límite propio · Gasto: " + cop(l.spent);
@@ -141,7 +181,9 @@ function project(
   c: BudgetCategory | undefined,
   delta: bigint,
   warning: boolean,
+  card?: BudgetCard,
 ) {
+  if (card) card.amount = decimal(delta);
   const levels = applicable(plan, c);
   const lines: string[] = [];
   if (!warning) {
@@ -163,6 +205,12 @@ function project(
           : after * BigInt(100) >= cap * BigInt(80)
             ? "Próximo al límite"
             : "Dentro del límite";
+    card?.rows.push({
+      ...rowFor(label, l),
+      projected: decimal(after),
+      projectedAvailable: decimal(cap - after),
+      projectionLabel: state,
+    });
     const detail =
       label.replace(/[\r\n*_~`]/g, " ") +
       "\n• Actual → proyectado: " +
@@ -188,6 +236,11 @@ function project(
   if (!warning && plan.global.limit !== null) {
     const before = cents(plan.global.spent)!;
     const projected = before + (levels.length ? delta : BigInt(0));
+    card?.rows.push({
+      ...rowFor("Global cubierto", plan.global),
+      projected: decimal(projected),
+      projectedAvailable: decimal(cents(plan.global.limit)! - projected),
+    });
     lines.push(
       "Consumo global cubierto (actual → proyectado)\n" +
         cop(before) +
@@ -211,7 +264,24 @@ function render(
   s: string,
   simulation: boolean,
   personal: boolean,
+  card: BudgetCard,
 ) {
+  function section(kind: BudgetCard["kind"], title: string, note?: string) {
+    Object.assign(card, { kind, title, note });
+  }
+  function indicator(title: string, amount: string | null) {
+    section("indicator", title);
+    card.indicators = [{ label: title, amount }];
+    return title + ": " + cop(amount);
+  }
+  if (plan.status !== "ACTIVE")
+    section(
+      "inactive",
+      "Presupuesto mensual",
+      plan.status === "NONE"
+        ? "No hay presupuesto para este mes."
+        : "Borrador sin activar. No hay límites vigentes.",
+    );
   if (plan.status === "NONE") return "No hay presupuesto para este mes.";
   if (plan.status !== "ACTIVE")
     return "Existe un borrador sin activar. No hay límites vigentes.";
@@ -310,6 +380,15 @@ function render(
       )
         return "¿Qué porcentaje te corresponde?";
     }
+    section(
+      "simulation",
+      "Simulación de gasto",
+      (personal ? "Cuota personal" : "Gasto colectivo") +
+        " · " +
+        path(plan, category),
+    );
+    if (!applicable(plan, category).length)
+      card.note += " · Sin límite aplicable. El gasto quedaría sin cobertura.";
     return (
       heading("Simulación de gasto") +
       "\n\n" +
@@ -317,17 +396,24 @@ function render(
       " · " +
       path(plan, category) +
       "\n" +
-      project(plan, category, delta, false)
+      project(plan, category, delta, false, card)
     );
   }
   const alerts = plan.categories.filter((c) =>
     ["NEAR_LIMIT", "REACHED", "EXCEEDED"].includes(c.state ?? ""),
   );
-  const describe = (c: BudgetCategory) => line(path(plan, c), c);
+  const describe = (c: BudgetCategory) => {
+    const label = path(plan, c);
+    card.rows.push(rowFor(label, c));
+    return line(label, c);
+  };
   if (category) {
+    section("category", "Presupuesto por categoría");
     const list = [describe(category)];
     if (category.parent_id && category.limit === null) {
       const parent = applicable(plan, category)[0];
+      if (parent)
+        card.note = "Consume el límite de " + path(plan, parent) + ".";
       if (parent)
         list.push(
           "Consume el límite de la categoría principal:\n" + describe(parent),
@@ -343,17 +429,22 @@ function render(
     ].join("\n\n");
   }
   if (/sin asignar|sin asignacion/.test(s))
-    return "Ingreso sin asignar tras límites y ahorro: " + cop(plan.unassigned);
+    return indicator(
+      "Ingreso sin asignar tras límites y ahorro",
+      plan.unassigned,
+    );
   if (/ahorr/.test(s) && !category)
     return (
-      "Ahorro planificado: " + cop(plan.planned_saving) + " (meta del mes)."
+      indicator("Ahorro planificado", plan.planned_saving) + " (meta del mes)."
     );
-  if (uncoveredQuestion.test(s))
+  if (uncoveredQuestion.test(s)) {
+    indicator("Gastos sin cobertura", plan.uncovered);
     return (
       heading("Gastos sin cobertura") +
       "\n\nGasto sin presupuesto: " +
       cop(plan.uncovered)
     );
+  }
   if (/exced|superad|supere|sobrepas|proxim|alcanzad|cerca/.test(s)) {
     const requested = /proxim|cerca/.test(s)
       ? "NEAR_LIMIT"
@@ -384,8 +475,30 @@ function render(
       : requested === "EXCEEDED"
         ? "No hay límites excedidos en este periodo."
         : "No hay categorías en ese estado.";
+    section(
+      "alerts",
+      title,
+      list.length
+        ? list.length > 10
+          ? "Se muestran 10 de " +
+            list.length +
+            " límites. Consulta Categorías para ver el resto."
+          : undefined
+        : body,
+    );
     return heading(title) + "\n\n" + body;
   }
+  card.rows.push(rowFor("Presupuesto global", plan.global));
+  card.indicators = [
+    { label: "Ingreso esperado", amount: plan.expected_income },
+    { label: "Ingreso real", amount: plan.actual_income },
+    { label: "Asignado", amount: plan.assigned },
+    { label: "Ahorro planificado", amount: plan.planned_saving },
+    { label: "Sin asignar", amount: plan.unassigned },
+    { label: "Gasto real", amount: plan.actual_expense },
+    { label: "Cubierto", amount: plan.covered },
+    { label: "Sin cobertura", amount: plan.uncovered },
+  ];
   return [
     heading("Resumen presupuestal"),
     line("Presupuesto global", plan.global),
@@ -442,11 +555,16 @@ export async function budgetQuery(
   )
     return null;
 
-  function reply(message: string): AgentMessageResult {
+  function reply(message: string, card?: BudgetCard): AgentMessageResult {
+    const structured =
+      ctx.source === "WEB" &&
+      card &&
+      (card.kind !== "summary" || card.rows.length > 0);
     return {
       type: "READ_RESULT",
       operation: "GET_BUDGET",
       data: [],
+      ...(structured ? { budgetCard: card } : {}),
       message:
         message + (simulation ? "\nNo se registró ningún movimiento." : ""),
     };
@@ -474,11 +592,12 @@ export async function budgetQuery(
   if (!month) return reply("¿Qué mes y año quieres consultar?");
   try {
     const plan = await readAgentBudget(ctx, month);
+    const card = cardFor(ctx, month, plan);
     return reply(
       channelText(
         ctx,
         formatReport(
-          render(plan, s, simulation, !!ctx.personal),
+          render(plan, s, simulation, !!ctx.personal, card),
           (ctx.personal
             ? "Mis finanzas"
             : "Hogar colectivo " + (ctx.householdName ?? "activo")) +
@@ -488,6 +607,7 @@ export async function budgetQuery(
             (plan.status === "ACTIVE" ? "Activo" : "Sin activar"),
         ),
       ),
+      card,
     );
   } catch {
     return reply(
@@ -495,7 +615,7 @@ export async function budgetQuery(
     );
   }
 }
-export async function expenseNotice(
+export async function expenseImpact(
   ctx: AgentContext,
   expense: {
     expenseDate: string;
@@ -514,12 +634,15 @@ export async function expenseNotice(
     throw Error("Invalid allocation");
   const month = expense.expenseDate.slice(0, 7);
   const plan = await readAgentBudget(ctx, month);
-  if (plan.status !== "ACTIVE") return "";
+  if (plan.status !== "ACTIVE") return { notice: "" };
   const category = plan.categories.find((c) => c.id === expense.categoryId);
   const delta = cents(String(expense.totalAmount));
   if (!delta || delta < BigInt(0)) throw Error("Invalid expense");
-  const warning = project(plan, category, delta, true);
-  return warning
+  const card = cardFor(ctx, month, plan);
+  card.kind = "impact";
+  card.title = "Impacto presupuestal";
+  const warning = project(plan, category, delta, true, card);
+  const notice = warning
     ? channelText(
         ctx,
         heading("⚠️ Impacto presupuestal") +
@@ -530,4 +653,8 @@ export async function expenseNotice(
           "\n",
       )
     : "";
+  return { notice, card: notice && ctx.source === "WEB" ? card : undefined };
+}
+export async function expenseNotice(...args: Parameters<typeof expenseImpact>) {
+  return (await expenseImpact(...args)).notice;
 }

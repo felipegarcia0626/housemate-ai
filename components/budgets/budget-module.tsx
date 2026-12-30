@@ -55,13 +55,6 @@ type Props = {
 };
 type Failure = Error & { status?: number; code?: string };
 
-function monthLabel(month: string) {
-  return new Intl.DateTimeFormat("es-CO", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(month + "-01T00:00:00Z"));
-}
 function shift(month: string, delta: number) {
   const date = new Date(month + "-01T00:00:00Z");
   date.setUTCMonth(date.getUTCMonth() + delta);
@@ -413,12 +406,20 @@ function LimitEditor({
           change={(value) => change({ ...rule, value })}
         />
       )}
-      {rule && (!savings || rule.kind === "PERCENT") && (
-        <small className="bp-effective">
-          {savings ? "Equivale a " : ""}
-          {amount === null ? "Pendiente" : cop(amount)}
-        </small>
-      )}
+      {rule &&
+        (!savings || rule.kind === "PERCENT") &&
+        (savings ? (
+          <small>
+            Equivale a {amount === null ? "Pendiente" : cop(amount)}
+          </small>
+        ) : (
+          <div className="bp-effective">
+            <span>Importe efectivo</span>
+            <output aria-label={"Importe efectivo de " + label}>
+              {amount === null ? "Pendiente" : cop(amount)}
+            </output>
+          </div>
+        ))}
       {previous?.value && rule && !rule.value && (
         <small className="bp-switch-note">
           Vuelve al tipo anterior para recuperar{" "}
@@ -432,6 +433,7 @@ function LimitEditor({
   );
 }
 function Editor({
+  saved,
   config,
   update,
   plan,
@@ -442,8 +444,8 @@ function Editor({
   conflict,
   dirty,
   reset,
-  periodLabel,
 }: {
+  saved: BudgetPlan | null;
   config: BudgetConfig;
   update: (config: BudgetConfig) => void;
   plan: BudgetPlan;
@@ -454,7 +456,6 @@ function Editor({
   conflict: boolean;
   dirty: boolean;
   reset: () => void;
-  periodLabel: string;
 }) {
   const [picker, setPicker] = useState<number | null>(null);
   const lines = useRef<HTMLDivElement>(null);
@@ -490,6 +491,12 @@ function Editor({
       ? (names.get(row.parent_id) ?? "Macro") + " → " + row.name
       : row.name;
   const prev = previewBudget(config, categories, eligible);
+  const baseline = saved && saved.status !== "NONE" ? saved.assigned : null;
+  const original = cents(baseline);
+  const variation =
+    original !== null && prev.assigned !== null
+      ? prev.assigned - original
+      : null;
   const free = config.method === "FREE";
   const invalid = prev.errors.length > 0;
   return (
@@ -505,7 +512,7 @@ function Editor({
         <legend className="bp-heading">
           {template
             ? "Plantilla para meses futuros"
-            : "Presupuesto de " + periodLabel}
+            : "Configuración del periodo"}
         </legend>
         <div className="bp-config-grid">
           <div className="panel bp-plan">
@@ -556,11 +563,33 @@ function Editor({
           <div className="panel bp-preview" aria-live="polite">
             <h3>Vista previa</h3>
             <dl className="bp-values">
+              {baseline !== null && (
+                <Amount
+                  label={
+                    template ? "Plantilla guardada" : "Presupuesto guardado"
+                  }
+                  value={baseline}
+                />
+              )}
               <Amount label="Ingreso esperado" value={prev.base} />
               <Amount
-                label="Presupuesto asignado"
+                label={
+                  baseline === null
+                    ? "Total asignado"
+                    : "Total tras los cambios"
+                }
                 value={invalid ? null : prev.assigned}
               />
+              {baseline !== null && (
+                <div className="bp-amount bp-snapshot">
+                  <dt>Variación</dt>
+                  <dd>
+                    {variation === null
+                      ? "—"
+                      : (variation > BigInt(0) ? "+" : "") + cop(variation)}
+                  </dd>
+                </div>
+              )}
               <Amount label="Ahorro planificado" value={prev.saving} />
               <Amount
                 label={
@@ -578,7 +607,8 @@ function Editor({
             )}
             {invalid && (
               <p className="muted">
-                Completa o corrige los campos para ver el total.
+                Total pendiente. Completa o corrige los campos indicados para
+                calcular todas las asignaciones.
               </p>
             )}
           </div>
@@ -851,7 +881,6 @@ export function BudgetModule({ household, name, api, guard }: Props) {
     if (error) alertRef.current?.focus();
   }, [error]);
   const month = view?.plan.month?.slice(0, 7) ?? period;
-  const heading = month === "current" ? "Mes actual" : monthLabel(month);
   const url = "/api/budgets?period=";
   const headers = { "X-HouseMate-Expected-Household": household };
 
@@ -1039,10 +1068,23 @@ export function BudgetModule({ household, name, api, guard }: Props) {
               onClick={() => load(shift(month, -1))}
               disabled={busy || month === "0001-01"}
             >
-              ‹
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+              >
+                <path
+                  d="M12 4 6 10l6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
             <label>
-              <span>{heading}</span>
               <input
                 type="month"
                 aria-label="Periodo presupuestal"
@@ -1062,11 +1104,26 @@ export function BudgetModule({ household, name, api, guard }: Props) {
               onClick={() => load(shift(month, 1))}
               disabled={busy || month === "9999-12"}
             >
-              ›
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+              >
+                <path
+                  d="M8 4l6 6-6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
             <button
               type="button"
               className="secondary-control"
+              hidden={month === view.currentMonth}
               onClick={() => load("current")}
               disabled={busy}
             >
@@ -1244,7 +1301,7 @@ export function BudgetModule({ household, name, api, guard }: Props) {
                   conflict={conflict}
                   dirty={dirty}
                   reset={() => target(template)}
-                  periodLabel={heading}
+                  saved={template ? view.template : plan}
                 />
               </>
             ) : (

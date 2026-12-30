@@ -1648,6 +1648,12 @@ async function main() {
       async function query(message,match,actor=ctx){
         const r=await conversation.processAgentMessage(actor,{message},()=>assert.fail("model"),clock)
         assert.equal(r.operation,"GET_BUDGET")
+        if(actor.source==="WHATSAPP")assert.equal(r.budgetCard,undefined)
+        if(actor.source==="WEB" && r.budgetCard){
+          assert.ok(!("categories" in r.budgetCard))
+          assert.deepEqual(r.data,[])
+          assert.ok(r.budgetCard.rows.every(item=>!("id" in item) && !("category_id" in item)))
+        }
         assert.match(r.message,match)
         return r.message
       }
@@ -1659,6 +1665,24 @@ async function main() {
         assert.match(result,/• Presupuesto: \$0\n• Gastado: \$1\n• Exceso: \$1/)
         assert.match(result,/Transporte/)
         assert.doesNotMatch(result,/Domicilios|Alimentación|Arte|Ropa|Viajes|Mercado|Salud|sin presupuesto/)
+      }
+      if(source==="WEB"){
+        const inspect=async message=>(await conversation.processAgentMessage(ctx,{message},()=>assert.fail("model"),clock)).budgetCard
+        const summary=await inspect("¿Cómo voy con mi presupuesto?")
+        assert.equal(summary.kind,"summary")
+        assert.equal(summary.rows[0].limit,"100000")
+        const excess=await inspect("¿En qué categorías estoy excedido?")
+        assert.equal(excess.kind,"alerts")
+        assert.ok(excess.rows.length>=2 && excess.rows.every(c=>c.state==="EXCEEDED" && c.limit!==null))
+        assert.ok(excess.rows.some(c=>c.limit==="0" && c.spent==="1"))
+        const single=await inspect("¿Cuánto me queda para domicilios?")
+        assert.equal(single.kind,"category")
+        assert.equal(single.indicators,undefined)
+        assert.ok(single.rows.every(c=>c.label.includes("Domicilios")))
+        const simulated=await inspect("¿Qué pasa si gasto 80.000 en domicilios?")
+        assert.equal(simulated.kind,"simulation")
+        assert.equal(simulated.rows.filter(c=>c.label==="Global cubierto").length,1)
+        assert.equal(simulated.rows.find(c=>c.label==="Global cubierto").projected,"150000.00")
       }
       await query("¿Cómo voy con mi presupuesto?",/2026-12/)
       await query("¿Cuánto presupuesto tengo este mes?",/100.000/)
@@ -1813,6 +1837,10 @@ async function main() {
       assert.equal(update.type, "PROPOSAL_UPDATED", JSON.stringify(update));
       assert.equal(update.proposalId, original.proposalId);
       assert.match(update.budgetNotice,/40.000/)
+      if(source==="WEB"){
+        assert.equal(update.budgetCard.kind,"impact")
+        assert.ok(update.budgetCard.rows.some(r=>r.projected))
+      }
       unavailable=true
       assert.equal(row().payload.expense.totalAmount, 10000);
       assert.equal(row().payload.expense.description, "Almuerzo");
